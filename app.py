@@ -871,8 +871,15 @@ class RhamScanVstApp:
         )
         top.pack(fill=tk.X)
 
+        frame_titulo = tk.Frame(top, bg=COLOR_PANEL)
+        frame_titulo.pack(side=tk.LEFT)
+
         tk.Label(
-            top, text=APP_TITULO, bg=COLOR_PANEL, fg=COLOR_INFO_IA, font=("Segoe UI", 11, "bold")
+            frame_titulo, text="RHAM SCAN VST", bg=COLOR_PANEL, fg=COLOR_INFO_IA, font=("Segoe UI", 11, "bold")
+        ).pack(side=tk.LEFT)
+
+        tk.Label(
+            frame_titulo, text=" v1.5", bg=COLOR_PANEL, fg="#FFFFFF", font=("Segoe UI", 11, "bold")
         ).pack(side=tk.LEFT)
 
         tk.Button(
@@ -1695,13 +1702,13 @@ class RhamScanVstApp:
                 filas_prep.append((nom, fab, f"{fmt} ({arq})", estado_mini))
 
             for (nom, fab, fmt_arq, estado_mini), p in zip(filas_prep, grupo):
-                lineas.append(
+                desc = str(p.get("descripcion") or "").strip()
+                linea = (
                     f"- {nom.ljust(max_nom)} | {fab.ljust(max_fab)} | {fmt_arq:<14} | [Miniatura: {estado_mini}]"
                 )
-                desc = str(p.get("descripcion") or "").strip()
                 if desc and p.get("origen_descripcion") == "ia":
-                    lineas.append(f"    Descripción: {desc}")
-            lineas.append("")
+                    linea += f" | {desc}"
+                lineas.append(linea)
 
         try:
             with open(ruta_salida, "w", encoding="utf-8") as f:
