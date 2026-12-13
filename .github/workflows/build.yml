@@ -1,4 +1,4 @@
-name: Build RHAM SCAN VST v1.1 Portable
+name: Build RHAM SCAN VST v1.2 Portable
 
 on:
   push:
@@ -22,11 +22,11 @@ jobs:
         run: python -m pip install --upgrade pip pillow pyinstaller
 
       - name: Build portable executable
-        run: pyinstaller --noconfirm --onefile --windowed --collect-all PIL --name "RHAM_SCAN_VST" app.py
+        run: pyinstaller --noconfirm --onefile --windowed --collect-all PIL --name "RHAM_SCAN_VST_v1.2" app.py
 
       - name: Upload portable EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RHAM_SCAN_VST_v1.1_Portable_Windows
-          path: dist/RHAM_SCAN_VST.exe
+          name: RHAM_SCAN_VST_v1.2_Portable_Windows
+          path: dist/RHAM_SCAN_VST_v1.2.exe
           if-no-files-found: error
