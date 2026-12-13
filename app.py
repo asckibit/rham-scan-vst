@@ -1,6 +1,8 @@
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import platform
 import re
 import sys
 import threading
@@ -33,8 +35,8 @@ COLOR_EXITO = "#22C55E"
 COLOR_ERROR = "#EF4444"
 
 PROVEEDORES_IA = ["Gemini", "Groq"]
-MODELO_GEMINI_DEFECTO = "gemini-2.5-flash"
-MODELO_GROQ_DEFECTO = "llama-3.3-70b-versatile"
+MODELO_GEMINI_DEFECTO = "gemini-3.8-flash"
+MODELO_GROQ_DEFECTO = "openai/gpt-oss-120b"
 TAMANO_LOTE_IA = 25
 FALLBACK_HONESTO = "Módulo o efecto de audio (sin detalle confirmado)"
 
@@ -57,6 +59,18 @@ CARPETAS_TECNICAS_IGNORAR = {
     "win64",
     "win32",
     "arm64",
+}
+
+TEXTOS_LOCALES_CONOCIDOS = {
+    "Ecualizador de audio para modelar frecuencias y balance tonal.",
+    "Procesador dinámico (compresor, limitador o puerta) para control de transientes y nivel.",
+    "Efecto espacial (reverb o delay) para profundidad y ambientación.",
+    "Efecto de modulación para movimiento, amplitud o carácter estéreo.",
+    "Procesador de saturación o distorsión para armónicos y calidez.",
+    "Sintetizador o instrumento virtual para generación de sonidos y melodías.",
+    "Utilidad de mezcla, medición o control de señal.",
+    "Módulo o efecto de audio de sesión.",
+    FALLBACK_HONESTO,
 }
 
 
@@ -120,13 +134,113 @@ def categorizar_plugin_auto(nombre: str, fabricante: str, ruta: str = "") -> str
     texto = f"{nombre} {fabricante} {ruta}".lower()
 
     reglas = [
-        ("EQ", [r"\beq\b", r"\bequal", r"\bfilter\b", r"\bfiltros?\b", r"\bnotch\b", r"\bpeq\b", r"\bpro-q\b", r"\b1a equalizer\b"]),
-        ("DYN", [r"\bcomp\b", r"\bcompress", r"\blimit", r"\bgate\b", r"\bexpand", r"\btransient\b", r"\bbittersweet\b", r"\bbrickwall\b", r"\bde-?ess", r"\bduck\b"]),
-        ("SPACE", [r"\breverb\b", r"\bdelay\b", r"\becho\b", r"\bvalhalla\b", r"\bplate\b", r"\bhall\b", r"\broom\b", r"\bping\s*pong\b"]),
-        ("MOD", [r"\bchorus\b", r"\bflanger\b", r"\bphaser\b", r"\bvibrato\b", r"\btremolo\b", r"\brotary\b", r"\bautopan\b", r"\bauto-?pan\b", r"\bmod\b"]),
-        ("SAT", [r"\bsaturat", r"\bdistort", r"\boverdrive\b", r"\bfuzz\b", r"\bdrive\b", r"\bcrunch\b", r"\btape\b", r"\bclip\b", r"\bwave ?shaper\b", r"\bbytewrecker\b"]),
-        ("SYNTH", [r"\bsynth\b", r"\bbass\b", r"\bsub\b", r"\b303\b", r"\babsynth\b", r"\bserum\b", r"\bdiva\b", r"\bpiano\b", r"\bkeys\b", r"\borgan\b", r"\bpad\b", r"\blead\b", r"\barp\b", r"\bdrum\b", r"\bbattery\b", r"\bezbass\b", r"\bmontage\b", r"\bvst ?instrument\b"]),
-        ("UTIL", [r"\bmeter\b", r"\banalyzer\b", r"\btuner\b", r"\bgain\b", r"\butility\b", r"\bmono\b", r"\bstereo\b", r"\bscope\b", r"\bwaveshell\b"]),
+        (
+            "EQ",
+            [
+                r"\beq\b",
+                r"\bequal",
+                r"\bfilter\b",
+                r"\bfiltros?\b",
+                r"\bnotch\b",
+                r"\bpeq\b",
+                r"\bpro-q\b",
+                r"\b1a equalizer\b",
+            ],
+        ),
+        (
+            "DYN",
+            [
+                r"\bcomp\b",
+                r"\bcompress",
+                r"\blimit",
+                r"\bgate\b",
+                r"\bexpand",
+                r"\btransient\b",
+                r"\bbittersweet\b",
+                r"\bbrickwall\b",
+                r"\bde-?ess",
+                r"\bduck\b",
+            ],
+        ),
+        (
+            "SPACE",
+            [
+                r"\breverb\b",
+                r"\bdelay\b",
+                r"\becho\b",
+                r"\bvalhalla\b",
+                r"\bplate\b",
+                r"\bhall\b",
+                r"\broom\b",
+                r"\bping\s*pong\b",
+            ],
+        ),
+        (
+            "MOD",
+            [
+                r"\bchorus\b",
+                r"\bflanger\b",
+                r"\bphaser\b",
+                r"\bvibrato\b",
+                r"\btremolo\b",
+                r"\brotary\b",
+                r"\bautopan\b",
+                r"\bauto-?pan\b",
+                r"\bmod\b",
+            ],
+        ),
+        (
+            "SAT",
+            [
+                r"\bsaturat",
+                r"\bdistort",
+                r"\boverdrive\b",
+                r"\bfuzz\b",
+                r"\bdrive\b",
+                r"\bcrunch\b",
+                r"\btape\b",
+                r"\bclip\b",
+                r"\bwave ?shaper\b",
+                r"\bbytewrecker\b",
+            ],
+        ),
+        (
+            "SYNTH",
+            [
+                r"\bsynth\b",
+                r"\bbass\b",
+                r"\bsub\b",
+                r"\b303\b",
+                r"\babsynth\b",
+                r"\bserum\b",
+                r"\bdiva\b",
+                r"\bpiano\b",
+                r"\bkeys\b",
+                r"\borgan\b",
+                r"\bpad\b",
+                r"\blead\b",
+                r"\barp\b",
+                r"\bdrum\b",
+                r"\bbattery\b",
+                r"\bezbass\b",
+                r"\bmontage\b",
+                r"\bvst ?instrument\b",
+            ],
+        ),
+        (
+            "UTIL",
+            [
+                r"\bmeter\b",
+                r"\banalyzer\b",
+                r"\btuner\b",
+                r"\bgain\b",
+                r"\butility\b",
+                r"\bmono\b",
+                r"\bstereo\b",
+                r"\bscope\b",
+                r"\bwaveshell\b",
+            ],
+        ),
     ]
 
     for categoria, patrones in reglas:
@@ -188,8 +302,12 @@ def _llamar_ia_texto(
 ) -> str:
     limpiar_variables_proxy()
     prov = (proveedor or "Gemini").strip().lower()
-    api_key = (api_key or "").strip()
-    modelo_limpio = (modelo or modelo_defecto_por_proveedor(prov)).removeprefix("models/").strip().strip("[]")
+    api_key = re.sub(r"\s+", "", (api_key or "").strip())
+    modelo_limpio = re.sub(
+        r"\s+",
+        "",
+        (modelo or modelo_defecto_por_proveedor(prov)).removeprefix("models/").strip().strip("[]"),
+    )
 
     if not api_key:
         raise ValueError("Falta la API Key.")
@@ -223,24 +341,32 @@ def _llamar_ia_texto(
         msg = (choices[0] or {}).get("message") or {}
         return str(msg.get("content") or "")
 
-    url = _sanitizar_url(
-        f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
-        f"{quote(modelo_limpio, safe='')}:generateContent?key={quote(api_key, safe='')}"
-    )
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.2},
-    }
-    req = Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": f"{APP_TITULO}/1.5"},
-        method="POST",
-    )
-    with opener.open(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    partes = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
-    return "".join(str(pt.get("text", "")) for pt in partes if isinstance(pt, dict))
+    for version_api in ("v1beta", "v1"):
+        url = _sanitizar_url(
+            f"[https://generativelanguage.googleapis.com/](https://generativelanguage.googleapis.com/){version_api}/models/"
+            f"{quote(modelo_limpio, safe='')}:generateContent?key={quote(api_key, safe='')}"
+        )
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.2},
+        }
+        req = Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": f"{APP_TITULO}/1.5"},
+            method="POST",
+        )
+        try:
+            with opener.open(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            partes = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
+            return "".join(str(pt.get("text", "")) for pt in partes if isinstance(pt, dict))
+        except HTTPError as e:
+            if e.code == 404 and version_api == "v1beta":
+                continue
+            raise
+
+    return ""
 
 
 def probar_conexion_ia(proveedor: str, api_key: str, modelo: str) -> tuple[bool, str]:
@@ -258,9 +384,9 @@ def probar_conexion_ia(proveedor: str, api_key: str, modelo: str) -> tuple[bool,
     except HTTPError as e:
         detalle = ""
         try:
-            cuerpo = e.read().decode("utf-8", errors="ignore")
+            cuerpo = e.read().decode("utf-8", errors="ignore").strip()
             if cuerpo:
-                detalle = f" ({cuerpo[:120]})"
+                detalle = f" -> {cuerpo[:500]}"
         except Exception:
             pass
         return False, f"FALLA · HTTP {e.code}: {e.reason}{detalle}"
@@ -276,7 +402,7 @@ def describir_lote_ia(
     api_key: str,
     modelo: str,
 ) -> dict[str, str]:
-    api_key = (api_key or "").strip()
+    api_key = re.sub(r"\s+", "", (api_key or "").strip())
     modelo = (modelo or modelo_defecto_por_proveedor(proveedor)).strip()
     if not api_key or not lote_plugins:
         return {}
@@ -506,12 +632,14 @@ class RhamScanVstApp:
         self.var_solo_local = tk.BooleanVar(value=False)
         self.var_bypass_red = tk.BooleanVar(value=False)
         self.var_categoria_det = tk.StringVar(value="AUTO")
+        self.var_daw_visible = tk.StringVar(value="")
         self.var_estado = tk.StringVar(value="Listo.")
 
         self.var_busqueda.trace_add("write", lambda *_: self._refrescar_tabla())
         self.var_cat_filtro.trace_add("write", lambda *_: self._refrescar_tabla())
 
         self._construir_ui()
+        self._refrescar_daw_ui()
         self._cargar_catalogo()
         if not os.path.isfile(self.catalogo_path):
             self._guardar_catalogo()
@@ -521,6 +649,24 @@ class RhamScanVstApp:
             self.root.after(200, lambda: self._escanear_rutas_configuradas(silencioso=True))
         if self.config_data.get("sincronizar_miniaturas_al_iniciar") and not self.var_bypass_red.get():
             self.root.after(450, lambda: self._sincronizar_miniaturas_auto(silencioso=True))
+
+    @staticmethod
+    def _tiene_info_ia(plugin: dict, desc: str) -> bool:
+        texto = (desc or "").strip()
+        if not texto:
+            return False
+        if plugin.get("origen_descripcion") == "ia":
+            return True
+        if texto in TEXTOS_LOCALES_CONOCIDOS:
+            return False
+        fmt = str(plugin.get("formato") or "").strip()
+        if fmt and texto == f"Plugin {fmt} para procesamiento o generación de audio en sesión.":
+            return False
+        return True
+
+    def _refrescar_daw_ui(self):
+        daw = str(self.config_data.get("daw_referencia") or "").strip()
+        self.var_daw_visible.set(f"DAW: {daw}" if daw else "")
 
     def _aplicar_carpeta_miniaturas(self):
         ruta_cfg = str(self.config_data.get("carpeta_miniaturas") or "").strip()
@@ -536,7 +682,7 @@ class RhamScanVstApp:
         cfg = {
             "rutas_escaneo": list(RUTAS_VST_DEFECTO),
             "carpeta_miniaturas": os.path.join(self.datos_dir, "miniaturas"),
-            "daw_referencia": "ABLETON LIVE 12",
+            "daw_referencia": "",
             "escanear_al_iniciar": False,
             "sincronizar_miniaturas_al_iniciar": False,
             "proveedor_ia": "Gemini",
@@ -554,7 +700,7 @@ class RhamScanVstApp:
                     if str(data.get("carpeta_miniaturas") or "").strip():
                         cfg["carpeta_miniaturas"] = str(data.get("carpeta_miniaturas")).strip()
                     if "daw_referencia" in data:
-                        cfg["daw_referencia"] = str(data.get("daw_referencia") or "")
+                        cfg["daw_referencia"] = str(data.get("daw_referencia") or "").strip()
                     cfg["escanear_al_iniciar"] = bool(data.get("escanear_al_iniciar", False))
                     cfg["sincronizar_miniaturas_al_iniciar"] = bool(
                         data.get("sincronizar_miniaturas_al_iniciar", False)
@@ -595,6 +741,16 @@ class RhamScanVstApp:
                 if not cat or cat == "AUTO":
                     cat = categorizar_plugin_auto(nombre, fabricante, ruta)
 
+                desc = str(p.get("descripcion") or "").strip()
+                origen = str(p.get("origen_descripcion") or "").strip().lower()
+                if not desc:
+                    desc = regla_local_descripcion(
+                        {"categoria": cat, "formato": str(p.get("formato") or "VST3")}
+                    )
+                    origen = "local"
+                elif origen not in {"ia", "local"}:
+                    origen = "ia" if self._tiene_info_ia({"formato": p.get("formato")}, desc) else "local"
+
                 item = {
                     "nombre": nombre,
                     "fabricante": fabricante,
@@ -604,10 +760,9 @@ class RhamScanVstApp:
                     "ruta": ruta,
                     "favorito": bool(p.get("favorito", False)),
                     "miniatura": str(p.get("miniatura") or ""),
-                    "descripcion": str(p.get("descripcion") or ""),
+                    "descripcion": desc,
+                    "origen_descripcion": origen,
                 }
-                if not item["descripcion"]:
-                    item["descripcion"] = regla_local_descripcion(item)
                 self.plugins.append(item)
                 clave = item["ruta"] or item["nombre"]
                 self.ruta_a_plugin[clave] = item
@@ -624,15 +779,15 @@ class RhamScanVstApp:
         top = tk.Frame(
             self.root,
             bg=COLOR_PANEL,
-            padx=12,
-            pady=8,
+            padx=10,
+            pady=7,
             highlightthickness=1,
             highlightbackground=COLOR_BORDE,
         )
         top.pack(fill=tk.X)
 
         tk.Label(
-            top, text=APP_TITULO, bg=COLOR_PANEL, fg=COLOR_ACENTO, font=("Segoe UI", 12, "bold")
+            top, text=APP_TITULO, bg=COLOR_PANEL, fg=COLOR_ACENTO, font=("Segoe UI", 11, "bold")
         ).pack(side=tk.LEFT)
 
         tk.Button(
@@ -642,11 +797,11 @@ class RhamScanVstApp:
             fg="#111111",
             activebackground="#FB923C",
             relief=tk.FLAT,
-            font=("Segoe UI", 9, "bold"),
-            padx=10,
+            font=("Segoe UI", 8, "bold"),
+            padx=9,
             pady=4,
             command=lambda: self._escanear_rutas_configuradas(silencioso=False),
-        ).pack(side=tk.LEFT, padx=(14, 6))
+        ).pack(side=tk.LEFT, padx=(10, 4))
 
         tk.Button(
             top,
@@ -655,11 +810,11 @@ class RhamScanVstApp:
             fg=COLOR_DESCRIPCION,
             activebackground="#2A3140",
             relief=tk.FLAT,
-            font=("Segoe UI", 9, "bold"),
-            padx=10,
+            font=("Segoe UI", 8, "bold"),
+            padx=9,
             pady=4,
             command=self._sincronizar_descripciones_lotes,
-        ).pack(side=tk.LEFT, padx=4)
+        ).pack(side=tk.LEFT, padx=3)
 
         tk.Button(
             top,
@@ -668,11 +823,24 @@ class RhamScanVstApp:
             fg=COLOR_TEXTO,
             activebackground="#2A3140",
             relief=tk.FLAT,
-            font=("Segoe UI", 9, "bold"),
-            padx=10,
+            font=("Segoe UI", 8, "bold"),
+            padx=9,
             pady=4,
             command=lambda: self._sincronizar_miniaturas_auto(silencioso=False),
-        ).pack(side=tk.LEFT, padx=4)
+        ).pack(side=tk.LEFT, padx=3)
+
+        tk.Button(
+            top,
+            text="EXPORTAR TXT",
+            bg="#1E2430",
+            fg=COLOR_TEXTO,
+            activebackground="#2A3140",
+            relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"),
+            padx=9,
+            pady=4,
+            command=self._exportar_reporte_txt,
+        ).pack(side=tk.LEFT, padx=3)
 
         tk.Button(
             top,
@@ -681,11 +849,19 @@ class RhamScanVstApp:
             fg=COLOR_TEXTO,
             activebackground="#2A3140",
             relief=tk.FLAT,
-            font=("Segoe UI", 9, "bold"),
-            padx=10,
+            font=("Segoe UI", 8, "bold"),
+            padx=9,
             pady=4,
             command=self._abrir_config,
         ).pack(side=tk.RIGHT)
+
+        tk.Label(
+            top,
+            textvariable=self.var_daw_visible,
+            bg=COLOR_PANEL,
+            fg="#38BDF8",
+            font=("Segoe UI", 8, "bold"),
+        ).pack(side=tk.RIGHT, padx=(6, 10))
 
         filtros = tk.Frame(self.root, bg=COLOR_FONDO, padx=12, pady=8)
         filtros.pack(fill=tk.X)
@@ -729,12 +905,15 @@ class RhamScanVstApp:
         tabla_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
 
         style = ttk.Style()
-        style.theme_use("default")
+        style.theme_use("clam")
         style.configure(
             "Rham.Treeview",
             background=COLOR_PANEL,
             foreground=COLOR_TEXTO,
             fieldbackground=COLOR_PANEL,
+            bordercolor=COLOR_BORDE,
+            darkcolor=COLOR_PANEL,
+            lightcolor=COLOR_PANEL,
             borderwidth=0,
             rowheight=26,
             font=("Segoe UI", 9),
@@ -743,10 +922,20 @@ class RhamScanVstApp:
             "Rham.Treeview.Heading",
             background="#1C212B",
             foreground=COLOR_TEXTO,
+            bordercolor=COLOR_BORDE,
             relief=tk.FLAT,
             font=("Segoe UI", 9, "bold"),
         )
-        style.map("Rham.Treeview", background=[("selected", "#273042")])
+        style.map(
+            "Rham.Treeview.Heading",
+            background=[("pressed", COLOR_ACENTO), ("active", "#2A3344")],
+            foreground=[("pressed", "#111111"), ("active", "#FFFFFF")],
+        )
+        style.map(
+            "Rham.Treeview",
+            background=[("selected", "#273042")],
+            foreground=[("selected", "#FFFFFF")],
+        )
 
         cols = ("plugin", "fabricante", "categoria", "formato")
         self.tabla = ttk.Treeview(tabla_frame, columns=cols, show="headings", style="Rham.Treeview")
@@ -827,7 +1016,7 @@ class RhamScanVstApp:
             inspector,
             text="",
             bg=COLOR_PANEL,
-            fg=COLOR_DESCRIPCION,
+            fg="#FFFFFF",
             font=("Segoe UI", 9, "italic"),
             anchor=tk.W,
             justify=tk.LEFT,
@@ -1029,7 +1218,16 @@ class RhamScanVstApp:
         if not desc:
             desc = regla_local_descripcion(plugin)
             plugin["descripcion"] = desc
-        self.lbl_det_descripcion.config(text=desc)
+            plugin["origen_descripcion"] = "local"
+
+        tiene_ia = self._tiene_info_ia(plugin, desc)
+        color_desc = COLOR_DESCRIPCION if tiene_ia else "#FFFFFF"
+        tamano_fuente = 11 if tiene_ia else 9
+        self.lbl_det_descripcion.config(
+            text=desc,
+            fg=color_desc,
+            font=("Segoe UI", tamano_fuente, "italic"),
+        )
 
         fmt = plugin.get("formato") or "VST3"
         arq = plugin.get("arquitectura") or "64-bit"
@@ -1057,7 +1255,13 @@ class RhamScanVstApp:
     def _on_cambiar_categoria_det(self, _event=None):
         if not self.plugin_seleccionado:
             return
-        self.plugin_seleccionado["categoria"] = self.var_categoria_det.get()
+        nueva_cat = self.var_categoria_det.get()
+        desc_actual = str(self.plugin_seleccionado.get("descripcion") or "").strip()
+        self.plugin_seleccionado["categoria"] = nueva_cat
+        if not self._tiene_info_ia(self.plugin_seleccionado, desc_actual):
+            self.plugin_seleccionado["descripcion"] = regla_local_descripcion(self.plugin_seleccionado)
+            self.plugin_seleccionado["origen_descripcion"] = "local"
+            self._mostrar_inspector(self.plugin_seleccionado)
         self._guardar_catalogo()
         self._refrescar_tabla()
 
@@ -1107,6 +1311,7 @@ class RhamScanVstApp:
                             "favorito": False,
                             "miniatura": "",
                             "descripcion": "",
+                            "origen_descripcion": "local",
                         }
                         item["descripcion"] = regla_local_descripcion(item)
                         self.plugins.append(item)
@@ -1139,9 +1344,7 @@ class RhamScanVstApp:
         pendientes = [
             p
             for p in self.plugins
-            if not str(p.get("descripcion") or "").strip()
-            or str(p.get("descripcion") or "").strip() == regla_local_descripcion(p)
-            or str(p.get("descripcion") or "").strip() == FALLBACK_HONESTO
+            if not self._tiene_info_ia(p, str(p.get("descripcion") or "").strip())
         ]
         if not pendientes:
             messagebox.showinfo(APP_TITULO, "Todos los plugins ya tienen descripción guardada en catálogo.")
@@ -1178,9 +1381,14 @@ class RhamScanVstApp:
                         clave = str(p.get("ruta") or p.get("nombre") or "")
                         if clave in res and res[clave]:
                             p["descripcion"] = res[clave]
-                            actualizados += 1
+                            p["origen_descripcion"] = (
+                                "local" if res[clave] == FALLBACK_HONESTO else "ia"
+                            )
+                            if p["origen_descripcion"] == "ia":
+                                actualizados += 1
                         elif not str(p.get("descripcion") or "").strip():
-                            p["descripcion"] = FALLBACK_HONESTO
+                            p["descripcion"] = regla_local_descripcion(p)
+                            p["origen_descripcion"] = "local"
 
                     self.root.after(0, self._guardar_catalogo)
                     if idx_lote + 1 < total_lotes:
@@ -1249,6 +1457,78 @@ class RhamScanVstApp:
                 self.root.after(0, finalizar)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _exportar_reporte_txt(self):
+        lista = self.plugins_visibles if self.plugins_visibles else self.plugins
+        if not lista:
+            messagebox.showinfo(APP_TITULO, "No hay plugins para exportar.")
+            return
+
+        ruta_salida = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Exportar reporte de inventario VST",
+            initialdir=self.portable_dir,
+            initialfile="reporte_inventario_vst.txt",
+            defaultextension=".txt",
+            filetypes=[("Archivo de texto", "*.txt"), ("Todos los archivos", "*.*")],
+        )
+        if not ruta_salida:
+            return
+
+        en_cache = 0
+        pendientes_mini = 0
+        for p in lista:
+            mini = str(p.get("miniatura") or "").strip()
+            if mini and os.path.isfile(mini):
+                en_cache += 1
+            else:
+                pendientes_mini += 1
+
+        fecha_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        so_info = f"{platform.system()} {platform.release()} ({platform.machine() or 'x64'})"
+        daw_ref = str(self.config_data.get("daw_referencia") or "").strip()
+
+        por_categoria: dict[str, list[dict]] = {}
+        for p in lista:
+            cat = str(p.get("categoria") or "OTRO").strip().upper() or "OTRO"
+            por_categoria.setdefault(cat, []).append(p)
+
+        lineas = [
+            "=" * 78,
+            "RHAM SCAN VST - REPORTE DE INVENTARIO DE PLUGINS",
+            "=" * 78,
+            f"Fecha de exportación: {fecha_utc}",
+            f"Total de plugins catalogados: {len(lista)}",
+            f"Miniaturas en caché local: {en_cache} | Miniaturas pendientes (offline): {pendientes_mini}",
+            f"Sistema operativo: {so_info}",
+        ]
+        if daw_ref:
+            lineas.append(f"DAW de referencia: {daw_ref}")
+        lineas.append("=" * 78)
+        lineas.append("")
+
+        for cat in sorted(por_categoria.keys()):
+            grupo = sorted(por_categoria[cat], key=lambda x: str(x.get("nombre") or "").lower())
+            lineas.append(f"[ {cat} ] ({len(grupo)} plugins)")
+            lineas.append("-" * 78)
+            for p in grupo:
+                nombre = str(p.get("nombre") or "Plugin sin nombre")
+                fab = str(p.get("fabricante") or "Desconocido")
+                fmt = str(p.get("formato") or "VST3")
+                arq = str(p.get("arquitectura") or "64-bit")
+                mini = str(p.get("miniatura") or "").strip()
+                estado_mini = "En caché" if (mini and os.path.isfile(mini)) else "Pendiente"
+                lineas.append(f"- {nombre} | {fab} | {fmt} ({arq}) | [Miniatura: {estado_mini}]")
+            lineas.append("")
+
+        try:
+            with open(ruta_salida, "w", encoding="utf-8") as f:
+                f.write("\n".join(lineas))
+            self.var_estado.set(f"Reporte TXT exportado: {os.path.basename(ruta_salida)} ({len(lista)} plugins).")
+            messagebox.showinfo(APP_TITULO, f"Reporte exportado correctamente en:\n{ruta_salida}")
+        except Exception as e:
+            self.var_estado.set(f"Error al exportar TXT: {e}")
+            messagebox.showerror(APP_TITULO, f"No se pudo guardar el reporte TXT:\n{e}")
 
     def _limpiar_miniaturas_huerfanas(self, carpeta_objetivo: str, lbl_resultado: tk.Label):
         os.makedirs(carpeta_objetivo, exist_ok=True)
@@ -1454,9 +1734,9 @@ class RhamScanVstApp:
 
         def _al_cambiar_proveedor(_event=None):
             prov_sel = var_prov.get()
-            actual = var_mod.get().strip()
-            if not actual or actual in {MODELO_GEMINI_DEFECTO, MODELO_GROQ_DEFECTO}:
-                var_mod.set(modelo_defecto_por_proveedor(prov_sel))
+            var_key.set("")
+            var_mod.set(modelo_defecto_por_proveedor(prov_sel))
+            lbl_test_estado.config(text="", fg=COLOR_MUTED)
 
         combo_prov.bind("<<ComboboxSelected>>", _al_cambiar_proveedor)
 
@@ -1589,6 +1869,7 @@ class RhamScanVstApp:
             self.config_data["modelo_ia"] = mod_final
 
             self._aplicar_carpeta_miniaturas()
+            self._refrescar_daw_ui()
             self._guardar_configuracion()
             self._guardar_catalogo()
             self.var_estado.set("Configuración del portable guardada.")
