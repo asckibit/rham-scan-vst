@@ -9,7 +9,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 try:
     from PIL import Image, ImageTk
@@ -32,7 +32,9 @@ COLOR_DESCRIPCION = "#d5f711"
 COLOR_EXITO = "#22C55E"
 COLOR_ERROR = "#EF4444"
 
-MODELO_IA_DEFECTO = "gemini-3.8-flash"
+PROVEEDORES_IA = ["Gemini", "Groq"]
+MODELO_GEMINI_DEFECTO = "gemini-2.5-flash"
+MODELO_GROQ_DEFECTO = "llama-3.3-70b-versatile"
 TAMANO_LOTE_IA = 25
 FALLBACK_HONESTO = "Módulo o efecto de audio (sin detalle confirmado)"
 
@@ -56,6 +58,13 @@ CARPETAS_TECNICAS_IGNORAR = {
     "win32",
     "arm64",
 }
+
+
+def modelo_defecto_por_proveedor(proveedor: str) -> str:
+    prov = (proveedor or "").strip().lower()
+    if prov == "groq":
+        return MODELO_GROQ_DEFECTO
+    return MODELO_GEMINI_DEFECTO
 
 
 def obtener_directorio_portable() -> str:
@@ -147,43 +156,42 @@ def _extraer_json_objeto(texto: str) -> dict:
         return {}
 
 
-def _llamar_ia_texto(prompt: str, api_key: str, modelo: str, timeout: int = 25) -> str:
+def _llamar_ia_texto(
+    prompt: str,
+    proveedor: str,
+    api_key: str,
+    modelo: str,
+    timeout: int = 25,
+) -> str:
+    prov = (proveedor or "Gemini").strip().lower()
     api_key = (api_key or "").strip()
-    modelo = (modelo or MODELO_IA_DEFECTO).strip()
+    modelo_limpio = (modelo or modelo_defecto_por_proveedor(prov)).removeprefix("models/").strip().strip("[]")
+
     if not api_key:
         raise ValueError("Falta la API Key.")
-    if not modelo:
+    if not modelo_limpio:
         raise ValueError("Falta el nombre del modelo.")
 
-    modelo_limpio = modelo.removeprefix("models/").strip()
-    es_estilo_openai = (
-        "/" in modelo_limpio
-        or modelo_limpio.lower().startswith(("gpt-", "o1", "o3", "deepseek-", "qwen", "llama", "mixtral", "gemma-"))
-        and not modelo_limpio.lower().startswith("gemini")
-    )
+    opener = build_opener(ProxyHandler({}))
 
-    if es_estilo_openai:
-        base_url = (
-            "[https://api.groq.com/openai/v1/chat/completions](https://api.groq.com/openai/v1/chat/completions)"
-            if api_key.startswith("gsk_")
-            else "[https://api.openai.com/v1/chat/completions](https://api.openai.com/v1/chat/completions)"
-        )
+    if prov == "groq":
+        url = "[https://api.groq.com/openai/v1/chat/completions](https://api.groq.com/openai/v1/chat/completions)"
         payload = {
             "model": modelo_limpio,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.2,
         }
         req = Request(
-            base_url,
+            url,
             data=json.dumps(payload).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {api_key}",
-                "User-Agent": f"{APP_TITULO}/1.0",
+                "User-Agent": f"{APP_TITULO}/1.5",
             },
             method="POST",
         )
-        with urlopen(req, timeout=timeout) as resp:
+        with opener.open(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         choices = data.get("choices") or []
         if not choices:
@@ -191,6 +199,7 @@ def _llamar_ia_texto(prompt: str, api_key: str, modelo: str, timeout: int = 25) 
         msg = (choices[0] or {}).get("message") or {}
         return str(msg.get("content") or "")
 
+    # Por defecto: Gemini
     url = (
         f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
         f"{quote(modelo_limpio, safe='')}:generateContent?key={quote(api_key, safe='')}"
@@ -202,28 +211,36 @@ def _llamar_ia_texto(prompt: str, api_key: str, modelo: str, timeout: int = 25) 
     req = Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": f"{APP_TITULO}/1.0"},
+        headers={"Content-Type": "application/json", "User-Agent": f"{APP_TITULO}/1.5"},
         method="POST",
     )
-    with urlopen(req, timeout=timeout) as resp:
+    with opener.open(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     partes = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
     return "".join(str(pt.get("text", "")) for pt in partes if isinstance(pt, dict))
 
 
-def probar_conexion_ia(api_key: str, modelo: str) -> tuple[bool, str]:
+def probar_conexion_ia(proveedor: str, api_key: str, modelo: str) -> tuple[bool, str]:
     try:
         respuesta = _llamar_ia_texto(
             "Responde únicamente con la palabra OK.",
+            proveedor=proveedor,
             api_key=api_key,
             modelo=modelo,
             timeout=15,
         )
         if respuesta.strip():
-            return True, "OK · Conexión verificada."
+            return True, f"OK · Conexión verificada con {proveedor}."
         return False, "FALLA · Respuesta vacía de la API."
     except HTTPError as e:
-        return False, f"FALLA · HTTP {e.code}: {e.reason}"
+        detalle = ""
+        try:
+            cuerpo = e.read().decode("utf-8", errors="ignore")
+            if cuerpo:
+                detalle = f" ({cuerpo[:120]})"
+        except Exception:
+            pass
+        return False, f"FALLA · HTTP {e.code}: {e.reason}{detalle}"
     except URLError as e:
         return False, f"FALLA · Red: {e.reason}"
     except Exception as e:
@@ -232,11 +249,12 @@ def probar_conexion_ia(api_key: str, modelo: str) -> tuple[bool, str]:
 
 def describir_lote_ia(
     lote_plugins: list[dict],
+    proveedor: str,
     api_key: str,
-    modelo: str = MODELO_IA_DEFECTO,
+    modelo: str,
 ) -> dict[str, str]:
     api_key = (api_key or "").strip()
-    modelo = (modelo or MODELO_IA_DEFECTO).strip()
+    modelo = (modelo or modelo_defecto_por_proveedor(proveedor)).strip()
     if not api_key or not lote_plugins:
         return {}
 
@@ -260,7 +278,13 @@ def describir_lote_ia(
         f"Plugins: {json.dumps(items, ensure_ascii=False)}"
     )
 
-    texto_resp = _llamar_ia_texto(prompt, api_key=api_key, modelo=modelo, timeout=25)
+    texto_resp = _llamar_ia_texto(
+        prompt,
+        proveedor=proveedor,
+        api_key=api_key,
+        modelo=modelo,
+        timeout=25,
+    )
     mapa_id = _extraer_json_objeto(texto_resp)
 
     resultado: dict[str, str] = {}
@@ -274,6 +298,7 @@ def describir_lote_ia(
 
 
 def _http_get_json(url: str, timeout: int = 8) -> dict:
+    opener = build_opener(ProxyHandler({}))
     req = Request(
         url,
         headers={
@@ -281,12 +306,16 @@ def _http_get_json(url: str, timeout: int = 8) -> dict:
             "Accept": "application/json",
         },
     )
-    with urlopen(req, timeout=timeout) as resp:
+    with opener.open(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
 def _es_candidato_relevante(titulo_o_url: str, nombre_plugin: str) -> bool:
-    palabras = [w for w in re.findall(r"[a-z0-9]{3,}", nombre_plugin.lower()) if w not in {"vst", "vst3", "x64", "x86", "win"}]
+    palabras = [
+        w
+        for w in re.findall(r"[a-z0-9]{3,}", nombre_plugin.lower())
+        if w not in {"vst", "vst3", "x64", "x86", "win"}
+    ]
     if not palabras:
         return True
     objetivo = (titulo_o_url or "").lower()
@@ -320,7 +349,6 @@ def buscar_y_descargar_miniatura(plugin: dict, dest_dir: str) -> str:
 
     candidatos_url: list[str] = []
 
-    # 1) Openverse (con filtro básico de relevancia y tamaño)
     try:
         ov_url = f"[https://api.openverse.org/v1/images/?q=](https://api.openverse.org/v1/images/?q=){quote(query)}&page_size=5"
         ov_data = _http_get_json(ov_url, timeout=8)
@@ -340,7 +368,6 @@ def buscar_y_descargar_miniatura(plugin: dict, dest_dir: str) -> str:
 
     time.sleep(0.6)
 
-    # 2) Wikimedia Commons (respaldo abierto)
     if not candidatos_url:
         try:
             wm_url = (
@@ -367,6 +394,7 @@ def buscar_y_descargar_miniatura(plugin: dict, dest_dir: str) -> str:
         except Exception:
             pass
 
+    opener = build_opener(ProxyHandler({}))
     for u in candidatos_url[:3]:
         tmp_path = salida_png + ".tmp"
         try:
@@ -378,7 +406,7 @@ def buscar_y_descargar_miniatura(plugin: dict, dest_dir: str) -> str:
                     "Accept": "image/*",
                 },
             )
-            with urlopen(req, timeout=10) as resp:
+            with opener.open(req, timeout=10) as resp:
                 ctype = (resp.headers.get("Content-Type") or "").lower()
                 if ctype and not ctype.startswith("image/"):
                     continue
@@ -482,8 +510,9 @@ class RhamScanVstApp:
             "daw_referencia": "ABLETON LIVE 12",
             "escanear_al_iniciar": False,
             "sincronizar_miniaturas_al_iniciar": False,
+            "proveedor_ia": "Gemini",
             "api_key_ia": "",
-            "modelo_ia": MODELO_IA_DEFECTO,
+            "modelo_ia": MODELO_GEMINI_DEFECTO,
         }
         if os.path.isfile(self.config_path):
             try:
@@ -501,10 +530,12 @@ class RhamScanVstApp:
                     cfg["sincronizar_miniaturas_al_iniciar"] = bool(
                         data.get("sincronizar_miniaturas_al_iniciar", False)
                     )
+                    prov = str(data.get("proveedor_ia") or "").strip()
+                    if prov in PROVEEDORES_IA:
+                        cfg["proveedor_ia"] = prov
                     cfg["api_key_ia"] = str(data.get("api_key_ia") or "").strip()
-                    cfg["modelo_ia"] = (
-                        str(data.get("modelo_ia") or MODELO_IA_DEFECTO).strip() or MODELO_IA_DEFECTO
-                    )
+                    mod = str(data.get("modelo_ia") or "").strip()
+                    cfg["modelo_ia"] = mod or modelo_defecto_por_proveedor(cfg["proveedor_ia"])
             except Exception:
                 pass
         return cfg
@@ -1066,12 +1097,13 @@ class RhamScanVstApp:
             messagebox.showinfo(APP_TITULO, "BYPASS RED está activo; desactívalo para consultar la API de IA.")
             return
 
+        proveedor = str(self.config_data.get("proveedor_ia") or "Gemini").strip()
         api_key = str(self.config_data.get("api_key_ia") or "").strip()
-        modelo = str(self.config_data.get("modelo_ia") or MODELO_IA_DEFECTO).strip() or MODELO_IA_DEFECTO
+        modelo = str(self.config_data.get("modelo_ia") or modelo_defecto_por_proveedor(proveedor)).strip()
         if not api_key:
             messagebox.showwarning(
                 APP_TITULO,
-                "Configura primero tu API Key y modelo en ⚙ CONFIG para usar RESUMEN IA VST.",
+                "Configura primero el proveedor, tu API Key y el modelo en ⚙ CONFIG para usar RESUMEN IA VST.",
             )
             return
 
@@ -1097,11 +1129,13 @@ class RhamScanVstApp:
                     self.root.after(
                         0,
                         lambda a=idx_lote + 1, b=total_lotes: self.var_estado.set(
-                            f"RESUMEN IA VST · lote {a}/{b}..."
+                            f"RESUMEN IA VST ({proveedor}) · lote {a}/{b}..."
                         ),
                     )
                     try:
-                        res = describir_lote_ia(lote, api_key=api_key, modelo=modelo)
+                        res = describir_lote_ia(
+                            lote, proveedor=proveedor, api_key=api_key, modelo=modelo
+                        )
                     except Exception as err:
                         self.root.after(
                             0,
@@ -1212,8 +1246,8 @@ class RhamScanVstApp:
     def _abrir_config(self):
         win = tk.Toplevel(self.root)
         win.title(f"{APP_TITULO} - Configuración")
-        win.geometry("680x640")
-        win.minsize(620, 580)
+        win.geometry("700x660")
+        win.minsize(640, 600)
         win.configure(bg=COLOR_PANEL)
         win.transient(self.root)
         win.grab_set()
@@ -1346,19 +1380,61 @@ class RhamScanVstApp:
             relief=tk.FLAT,
         ).pack(fill=tk.X, padx=18, pady=(4, 8), ipady=4)
 
-        # 4. API Key y Modelo IA + Botón TEST API
+        # 4. Selector Gemini / Groq + API Key + Modelo + Botón TEST API
         frame_ia = tk.Frame(win, bg=COLOR_PANEL)
         frame_ia.pack(fill=tk.X, padx=18, pady=(2, 8))
 
         tk.Label(
             frame_ia,
-            text="API Key IA:",
+            text="Proveedor IA:",
             bg=COLOR_PANEL,
             fg=COLOR_MUTED,
             font=("Segoe UI", 8, "bold"),
         ).grid(row=0, column=0, sticky=tk.W)
 
+        tk.Label(
+            frame_ia,
+            text="API Key:",
+            bg=COLOR_PANEL,
+            fg=COLOR_MUTED,
+            font=("Segoe UI", 8, "bold"),
+        ).grid(row=0, column=1, sticky=tk.W)
+
+        tk.Label(
+            frame_ia,
+            text="Modelo:",
+            bg=COLOR_PANEL,
+            fg=COLOR_MUTED,
+            font=("Segoe UI", 8, "bold"),
+        ).grid(row=0, column=2, sticky=tk.W)
+
+        prov_inicial = str(self.config_data.get("proveedor_ia") or "Gemini")
+        if prov_inicial not in PROVEEDORES_IA:
+            prov_inicial = "Gemini"
+        var_prov = tk.StringVar(value=prov_inicial)
+
         var_key = tk.StringVar(value=str(self.config_data.get("api_key_ia") or ""))
+        var_mod = tk.StringVar(
+            value=str(self.config_data.get("modelo_ia") or modelo_defecto_por_proveedor(prov_inicial))
+        )
+
+        combo_prov = ttk.Combobox(
+            frame_ia,
+            textvariable=var_prov,
+            values=PROVEEDORES_IA,
+            state="readonly",
+            width=12,
+        )
+        combo_prov.grid(row=1, column=0, sticky=tk.EW, padx=(0, 8), ipady=2)
+
+        def _al_cambiar_proveedor(_event=None):
+            prov_sel = var_prov.get()
+            actual = var_mod.get().strip()
+            if not actual or actual in {MODELO_GEMINI_DEFECTO, MODELO_GROQ_DEFECTO}:
+                var_mod.set(modelo_defecto_por_proveedor(prov_sel))
+
+        combo_prov.bind("<<ComboboxSelected>>", _al_cambiar_proveedor)
+
         tk.Entry(
             frame_ia,
             textvariable=var_key,
@@ -1367,18 +1443,9 @@ class RhamScanVstApp:
             fg=COLOR_TEXTO,
             insertbackground=COLOR_TEXTO,
             relief=tk.FLAT,
-            width=30,
-        ).grid(row=1, column=0, sticky=tk.EW, padx=(0, 8), ipady=3)
+            width=24,
+        ).grid(row=1, column=1, sticky=tk.EW, padx=(0, 8), ipady=3)
 
-        tk.Label(
-            frame_ia,
-            text="Modelo IA:",
-            bg=COLOR_PANEL,
-            fg=COLOR_MUTED,
-            font=("Segoe UI", 8, "bold"),
-        ).grid(row=0, column=1, sticky=tk.W)
-
-        var_mod = tk.StringVar(value=str(self.config_data.get("modelo_ia") or MODELO_IA_DEFECTO))
         tk.Entry(
             frame_ia,
             textvariable=var_mod,
@@ -1386,8 +1453,8 @@ class RhamScanVstApp:
             fg=COLOR_TEXTO,
             insertbackground=COLOR_TEXTO,
             relief=tk.FLAT,
-            width=24,
-        ).grid(row=1, column=1, sticky=tk.EW, padx=(0, 8), ipady=3)
+            width=22,
+        ).grid(row=1, column=2, sticky=tk.EW, padx=(0, 8), ipady=3)
 
         lbl_test_estado = tk.Label(
             frame_ia,
@@ -1396,16 +1463,17 @@ class RhamScanVstApp:
             fg=COLOR_MUTED,
             font=("Segoe UI", 8, "bold"),
         )
-        lbl_test_estado.grid(row=2, column=0, columnspan=3, sticky=tk.W, pady=(4, 0))
+        lbl_test_estado.grid(row=2, column=0, columnspan=4, sticky=tk.W, pady=(4, 0))
 
         def ejecutar_test_api():
+            prov_actual = var_prov.get().strip() or "Gemini"
             clave_actual = var_key.get().strip()
-            modelo_actual = var_mod.get().strip() or MODELO_IA_DEFECTO
-            lbl_test_estado.config(text="Probando conexión...", fg=COLOR_MUTED)
+            modelo_actual = var_mod.get().strip() or modelo_defecto_por_proveedor(prov_actual)
+            lbl_test_estado.config(text=f"Probando conexión con {prov_actual}...", fg=COLOR_MUTED)
             btn_test.config(state=tk.DISABLED)
 
             def tarea_test():
-                ok, mensaje = probar_conexion_ia(clave_actual, modelo_actual)
+                ok, mensaje = probar_conexion_ia(prov_actual, clave_actual, modelo_actual)
 
                 def actualizar_ui():
                     btn_test.config(state=tk.NORMAL)
@@ -1426,9 +1494,9 @@ class RhamScanVstApp:
             pady=4,
             command=ejecutar_test_api,
         )
-        btn_test.grid(row=1, column=2, sticky=tk.E)
-        frame_ia.columnconfigure(0, weight=1)
+        btn_test.grid(row=1, column=3, sticky=tk.E)
         frame_ia.columnconfigure(1, weight=1)
+        frame_ia.columnconfigure(2, weight=1)
 
         # 5. Checkboxes de inicio
         var_scan_init = tk.BooleanVar(value=bool(self.config_data.get("escanear_al_iniciar", False)))
@@ -1483,6 +1551,9 @@ class RhamScanVstApp:
             if not rutas_nuevas:
                 rutas_nuevas = list(RUTAS_VST_DEFECTO)
 
+            prov_final = var_prov.get().strip() if var_prov.get().strip() in PROVEEDORES_IA else "Gemini"
+            mod_final = var_mod.get().strip() or modelo_defecto_por_proveedor(prov_final)
+
             self.config_data["rutas_escaneo"] = rutas_nuevas
             self.config_data["carpeta_miniaturas"] = var_mini_dir.get().strip() or os.path.join(
                 self.datos_dir, "miniaturas"
@@ -1490,8 +1561,9 @@ class RhamScanVstApp:
             self.config_data["daw_referencia"] = var_daw.get().strip()
             self.config_data["escanear_al_iniciar"] = bool(var_scan_init.get())
             self.config_data["sincronizar_miniaturas_al_iniciar"] = bool(var_mini_init.get())
+            self.config_data["proveedor_ia"] = prov_final
             self.config_data["api_key_ia"] = var_key.get().strip()
-            self.config_data["modelo_ia"] = var_mod.get().strip() or MODELO_IA_DEFECTO
+            self.config_data["modelo_ia"] = mod_final
 
             self._aplicar_carpeta_miniaturas()
             self._guardar_configuracion()
