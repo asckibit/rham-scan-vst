@@ -35,10 +35,9 @@ COLOR_DAW = "#7DD3FC"
 COLOR_EXITO = "#22C55E"
 COLOR_ERROR = "#EF4444"
 
-PROVEEDORES_IA = ["Gemini", "Groq", "Cerebras"]  # CAMBIO
+PROVEEDORES_IA = ["Groq", "Gemini"]
 MODELO_GEMINI_DEFECTO = "gemini-3.8-flash"
 MODELO_GROQ_DEFECTO = "openai/gpt-oss-120b"
-MODELO_CEREBRAS_DEFECTO = "llama3.1-8b"  # CAMBIO
 TAMANO_LOTE_IA = 35
 FALLBACK_HONESTO = "Módulo o efecto de audio (sin detalle confirmado)"
 
@@ -48,10 +47,9 @@ RUTAS_VST_DEFECTO = [
     r"C:\Program Files\Steinberg\VstPlugins",
 ]
 
-# CAMBIO: proveedores que usan el formato de API de OpenAI (Groq y Cerebras)
+# Proveedores que usan el formato de API de OpenAI
 URLS_OPENAI_COMPATIBLE = {
     "groq": "https://api.groq.com/openai/v1/chat/completions",
-    "cerebras": "https://api.cerebras.ai/v1/chat/completions",
 }
 
 CARPETAS_TECNICAS_IGNORAR = {
@@ -110,8 +108,6 @@ def modelo_defecto_por_proveedor(proveedor: str) -> str:
     prov = (proveedor or "").strip().lower()
     if prov == "groq":
         return MODELO_GROQ_DEFECTO
-    if prov == "cerebras":  # CAMBIO
-        return MODELO_CEREBRAS_DEFECTO
     return MODELO_GEMINI_DEFECTO
 
 
@@ -312,7 +308,7 @@ def _llamar_ia_texto(
     timeout: int = 90,
 ) -> str:
     limpiar_variables_proxy()
-    prov = (proveedor or "Gemini").strip().lower()
+    prov = (proveedor or "Groq").strip().lower()
     api_key = re.sub(r"\s+", "", (api_key or "").strip())
     modelo_limpio = re.sub(
         r"\s+",
@@ -327,7 +323,6 @@ def _llamar_ia_texto(
 
     opener = build_opener(ProxyHandler({}))
 
-    # CAMBIO: Groq y Cerebras comparten el mismo formato de API
     if prov in URLS_OPENAI_COMPATIBLE:
         url = _sanitizar_url(URLS_OPENAI_COMPATIBLE[prov])
         payload = {
@@ -444,7 +439,7 @@ def describir_lote_ia(
     prompt = (
         "Eres un asistente técnico de producción musical. Responde ÚNICAMENTE con un objeto JSON válido "
         "donde cada clave sea el 'id' (como texto) y el valor sea una descripción breve en español "
-        "(máximo 18 palabras, sin saltos de línea) de qué hace ese plugin VST. "  # CAMBIO: 15 -> 18
+        "(máximo 18 palabras, sin saltos de línea) de qué hace ese plugin VST. "
         f"Si no tienes certeza de qué hace un plugin, usa exactamente: '{FALLBACK_HONESTO}'. "
         "No inventes funciones ni agregues texto fuera del JSON.\n"
         f"Plugins: {json.dumps(items, ensure_ascii=False)}"
@@ -708,9 +703,9 @@ class RhamScanVstApp:
             "daw_referencia": "",
             "escanear_al_iniciar": False,
             "sincronizar_miniaturas_al_iniciar": False,
-            "proveedor_ia": "Gemini",
+            "proveedor_ia": "Groq",
             "api_key_ia": "",
-            "modelo_ia": MODELO_GEMINI_DEFECTO,
+            "modelo_ia": MODELO_GROQ_DEFECTO,
         }
         if os.path.isfile(self.config_path):
             try:
@@ -1362,7 +1357,7 @@ class RhamScanVstApp:
             messagebox.showinfo(APP_TITULO, "BYPASS RED está activo; desactívalo para consultar la API de IA.")
             return
 
-        proveedor = str(self.config_data.get("proveedor_ia") or "Gemini").strip()
+        proveedor = str(self.config_data.get("proveedor_ia") or "Groq").strip()
         api_key = str(self.config_data.get("api_key_ia") or "").strip()
         modelo = str(self.config_data.get("modelo_ia") or modelo_defecto_por_proveedor(proveedor)).strip()
         if not api_key:
@@ -1777,9 +1772,9 @@ class RhamScanVstApp:
             font=("Segoe UI", 8, "bold"),
         ).grid(row=0, column=2, sticky=tk.W)
 
-        prov_inicial = str(self.config_data.get("proveedor_ia") or "Gemini")
+        prov_inicial = str(self.config_data.get("proveedor_ia") or "Groq")
         if prov_inicial not in PROVEEDORES_IA:
-            prov_inicial = "Gemini"
+            prov_inicial = "Groq"
         var_prov = tk.StringVar(value=prov_inicial)
 
         var_key = tk.StringVar(value=str(self.config_data.get("api_key_ia") or ""))
@@ -1835,7 +1830,7 @@ class RhamScanVstApp:
         lbl_test_estado.grid(row=2, column=0, columnspan=4, sticky=tk.W, pady=(4, 0))
 
         def ejecutar_test_api():
-            prov_actual = var_prov.get().strip() or "Gemini"
+            prov_actual = var_prov.get().strip() or "Groq"
             clave_actual = var_key.get().strip()
             modelo_actual = var_mod.get().strip() or modelo_defecto_por_proveedor(prov_actual)
             lbl_test_estado.config(text=f"Probando conexión con {prov_actual}...", fg=COLOR_MUTED)
@@ -1918,7 +1913,7 @@ class RhamScanVstApp:
             if not rutas_nuevas:
                 rutas_nuevas = list(RUTAS_VST_DEFECTO)
 
-            prov_final = var_prov.get().strip() if var_prov.get().strip() in PROVEEDORES_IA else "Gemini"
+            prov_final = var_prov.get().strip() if var_prov.get().strip() in PROVEEDORES_IA else "Groq"
             mod_final = var_mod.get().strip() or modelo_defecto_por_proveedor(prov_final)
 
             self.config_data["rutas_escaneo"] = rutas_nuevas
