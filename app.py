@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
+from difflib import get_close_matches
 import hashlib
+import io
 import json
 import os
 import platform
@@ -39,8 +41,11 @@ PROVEEDORES_IA = ["Groq", "Gemini"]
 MODELO_GEMINI_DEFECTO = "gemini-3.8-flash"
 MODELO_GROQ_DEFECTO = "openai/gpt-oss-120b"
 TAMANO_LOTE_IA = 35
-MAX_INTENTOS_IA = 2  # CAMBIO: máximo de pasadas de IA por plugin
+MAX_INTENTOS_IA = 2
 FALLBACK_HONESTO = "Módulo o efecto de audio (sin detalle confirmado)"
+
+URL_LISTADO_IMAGENES = "https://raw.githubusercontent.com/asckibit/rham-scan-vst-data/main/imagenes_vst.json"
+COLOR_FONDO_MINIATURA = (16, 19, 24)  # #101318
 
 RUTAS_VST_DEFECTO = [
     r"C:\Program Files\Common Files\VST3",
@@ -48,7 +53,6 @@ RUTAS_VST_DEFECTO = [
     r"C:\Program Files\Steinberg\VstPlugins",
 ]
 
-# Proveedores que usan el formato de API de OpenAI
 URLS_OPENAI_COMPATIBLE = {
     "groq": "https://api.groq.com/openai/v1/chat/completions",
 }
@@ -349,8 +353,6 @@ def _llamar_ia_texto(
         msg = (choices[0] or {}).get("message") or {}
         return str(msg.get("content") or "")
 
-    # Gemini API: URL REST correcta. No concatenar enlaces Markdown.
-    # La API key se envía en el encabezado x-goog-api-key.
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
         f"{quote(modelo_limpio, safe='')}:generateContent"
@@ -480,137 +482,170 @@ def _http_get_json(url: str, timeout: int = 8) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _es_candidato_relevante(titulo_o_url: str, nombre_plugin: str) -> bool:
-    palabras = [
-        w
-        for w in re.findall(r"[a-z0-9]{3,}", nombre_plugin.lower())
-        if w not in {"vst", "vst3", "x64", "x86", "win"}
-    ]
-    if not palabras:
-        return True
-    objetivo = (titulo_o_url or "").lower()
-    return any(w in objetivo for w in palabras)
+# ---------------------------------------------------------------------------
+# Imágenes oficiales desde el listado de GitHub
+# ---------------------------------------------------------------------------
+
+def _norm_clave(texto: str) -> str:
+    """Normaliza un nombre para comparar: minúsculas, sin extensión, sin paréntesis, sin signos."""
+    t = (texto or "").lower().strip()
+    t = re.sub(r"\.(vst3?|dll)$", "", t)
+    t = re.sub(r"\(.*?\)", "", t)
+    return re.sub(r"[^a-z0-9]", "", t)
 
 
-def buscar_y_descargar_miniatura(plugin: dict, dest_dir: str) -> str:
+def sincronizar_listado_github(ruta_local: str):
+    """
+    Descarga el listado desde GitHub si cambió su versión.
+    Devuelve (listado_dict_o_None, mensaje).
+    Si no hay internet, usa la copia local.
+    """
+    local = None
+    if os.path.isfile(ruta_local):
+        try:
+            with open(ruta_local, "r", encoding="utf-8") as f:
+                local = json.load(f)
+        except Exception:
+            local = None
+    if not isinstance(local, dict):
+        local = None
+
+    try:
+        remoto = _http_get_json(URL_LISTADO_IMAGENES, timeout=10)
+        if not isinstance(remoto, dict) or not isinstance(remoto.get("plugins"), list):
+            raise ValueError("formato de listado inválido")
+
+        ver_remota = str(remoto.get("version") or "")
+        ver_local = str(local.get("version") or "") if local else ""
+
+        if local is None or ver_remota != ver_local:
+            os.makedirs(os.path.dirname(ruta_local), exist_ok=True)
+            with open(ruta_local, "w", encoding="utf-8") as f:
+                json.dump(remoto, f, ensure_ascii=False, indent=2)
+            return remoto, f"Listado de imágenes actualizado (versión {ver_remota})."
+        return local, f"Listado de imágenes al día (versión {ver_local})."
+    except Exception as e:
+        if local is not None:
+            return local, "Sin conexión: usando listado de imágenes local."
+        return None, f"No se pudo obtener el listado de imágenes: {type(e).__name__}"
+
+
+def preparar_entradas_listado(listado: dict) -> list[dict]:
+    entradas = []
+    for e in listado.get("plugins") or []:
+        if not isinstance(e, dict):
+            continue
+        url = _sanitizar_url(str(e.get("imagen") or ""))
+        if not url.startswith(("http://", "https://")):
+            continue  # ignora marcadores tipo REEMPLAZAR_CON_URL_REAL
+        nombre = str(e.get("nombre") or "")
+        fabricante = str(e.get("fabricante") or "")
+        entradas.append(
+            {
+                "nombre": nombre,
+                "fabricante": fabricante,
+                "imagen": url,
+                "_n": _norm_clave(nombre),
+                "_f": _norm_clave(fabricante),
+            }
+        )
+    return entradas
+
+
+def buscar_entrada_listado(plugin: dict, entradas: list[dict], cutoff: float = 0.9):
+    """
+    Busca la entrada del listado para un plugin.
+    1) Coincidencia exacta de nombre y fabricante.
+    2) Si el fabricante es desconocido, coincidencia exacta de nombre.
+    3) Coincidencia aproximada (>= cutoff) solo entre entradas del mismo fabricante.
+    """
+    nombre_n = _norm_clave(str(plugin.get("nombre") or ""))
+    fab_n = _norm_clave(str(plugin.get("fabricante") or ""))
+    if not nombre_n:
+        return None
+
+    for e in entradas:
+        if e["_n"] == nombre_n and e["_f"] == fab_n:
+            return e
+
+    fab_desconocido = fab_n in ("", "desconocido")
+    candidatos = [e for e in entradas if fab_desconocido or e["_f"] == fab_n]
+    if not candidatos:
+        return None
+
+    for e in candidatos:
+        if e["_n"] == nombre_n:
+            return e
+
+    por_nombre: dict[str, dict] = {}
+    for e in candidatos:
+        por_nombre.setdefault(e["_n"], e)
+    cercanos = get_close_matches(nombre_n, list(por_nombre.keys()), n=1, cutoff=cutoff)
+    return por_nombre[cercanos[0]] if cercanos else None
+
+
+def _descargar_bytes(url: str, timeout: int = 12, max_bytes: int = 6 * 1024 * 1024) -> bytes:
+    limpiar_variables_proxy()
+    opener = build_opener(ProxyHandler({}))
+    req = Request(
+        _sanitizar_url(url),
+        headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) RHAM-SCAN-VST/1.5",
+            "Accept": "image/*",
+        },
+    )
+    with opener.open(req, timeout=timeout) as resp:
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if ctype and not ctype.startswith("image/"):
+            raise ValueError(f"El enlace no es una imagen ({ctype})")
+        return resp.read(max_bytes)
+
+
+def _a_rgb_sobre_fondo(im):
+    """Convierte a RGB. Si hay transparencia, la pega sobre el color del panel."""
+    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+        im = im.convert("RGBA")
+        fondo = Image.new("RGBA", im.size, COLOR_FONDO_MINIATURA + (255,))
+        fondo.alpha_composite(im)
+        return fondo.convert("RGB")
+    return im.convert("RGB")
+
+
+def descargar_imagen_oficial(plugin: dict, url: str, dest_dir: str) -> str:
+    """Descarga la imagen, la normaliza y la guarda como PNG en la caché local."""
     if not PIL_DISPONIBLE:
         return ""
     os.makedirs(dest_dir, exist_ok=True)
 
     nombre = str(plugin.get("nombre") or "").strip()
     fabricante = str(plugin.get("fabricante") or "").strip()
-    if not nombre:
+    semilla = hashlib.md5(f"{nombre}|{fabricante}".encode("utf-8")).hexdigest()[:12]
+    salida = os.path.join(dest_dir, f"oficial_{semilla}.png")
+
+    if os.path.isfile(salida):
+        try:
+            with Image.open(salida) as im:
+                im.verify()
+            return salida
+        except Exception:
+            try:
+                os.remove(salida)
+            except Exception:
+                pass
+
+    raw = _descargar_bytes(url)
+    if not raw:
         return ""
 
-    query = f"{nombre} {fabricante}".strip() if fabricante and fabricante.lower() != "desconocido" else nombre
-    semilla = hashlib.md5(f"{nombre}|{fabricante}".encode("utf-8")).hexdigest()[:12]
-    salida_png = os.path.join(dest_dir, f"vst_{semilla}.png")
+    with Image.open(io.BytesIO(raw)) as im:
+        im.load()
+        rgb = _a_rgb_sobre_fondo(im)
 
-    if os.path.isfile(salida_png):
-        try:
-            with Image.open(salida_png) as im:
-                im.verify()
-            return salida_png
-        except Exception:
-            try:
-                os.remove(salida_png)
-            except Exception:
-                pass
-
-    candidatos_url: list[str] = []
-
-    try:
-        ov_url = f"https://api.openverse.org/v1/images/?q={quote(query)}&page_size=5"
-        ov_data = _http_get_json(ov_url, timeout=8)
-        for item in ov_data.get("results") or []:
-            if not isinstance(item, dict):
-                continue
-            ancho = int(item.get("width") or 0)
-            alto = int(item.get("height") or 0)
-            if ancho and alto and (ancho < 80 or alto < 40):
-                continue
-            titulo = str(item.get("title") or "")
-            u = _sanitizar_url(str(item.get("thumbnail") or item.get("url") or ""))
-            if u.startswith(("http://", "https://")) and _es_candidato_relevante(f"{titulo} {u}", nombre):
-                candidatos_url.append(u)
-    except Exception:
-        pass
-
-    time.sleep(0.6)
-
-    if not candidatos_url:
-        try:
-            wm_url = (
-                "https://commons.wikimedia.org/w/api.php?action=query&list=search"
-                f"&srsearch={quote(query)}&srnamespace=6&format=json&srlimit=4"
-            )
-            wm_data = _http_get_json(wm_url, timeout=8)
-            for hit in (wm_data.get("query") or {}).get("search") or []:
-                titulo = str(hit.get("title") or "")
-                if not titulo or not _es_candidato_relevante(titulo, nombre):
-                    continue
-                time.sleep(0.35)
-                info_url = (
-                    "https://commons.wikimedia.org/w/api.php?action=query"
-                    f"&titles={quote(titulo)}&prop=imageinfo&iiprop=url|size&iiurlwidth=320&format=json"
-                )
-                info_data = _http_get_json(info_url, timeout=8)
-                pages = (info_data.get("query") or {}).get("pages") or {}
-                for page in pages.values():
-                    for ii in page.get("imageinfo") or []:
-                        u = _sanitizar_url(str(ii.get("thumburl") or ii.get("url") or ""))
-                        if u.startswith(("http://", "https://")):
-                            candidatos_url.append(u)
-        except Exception:
-            pass
-
-    limpiar_variables_proxy()
-    opener = build_opener(ProxyHandler({}))
-    for u in candidatos_url[:3]:
-        u_limpia = _sanitizar_url(u)
-        if not u_limpia.startswith(("http://", "https://")):
-            continue
-        tmp_path = salida_png + ".tmp"
-        try:
-            time.sleep(0.4)
-            req = Request(
-                u_limpia,
-                headers={
-                    "User-Agent": f"{APP_TITULO}/1.5 (https://github.com/rham-scan-vst)",
-                    "Accept": "image/*",
-                },
-            )
-            with opener.open(req, timeout=10) as resp:
-                ctype = (resp.headers.get("Content-Type") or "").lower()
-                if ctype and not ctype.startswith("image/"):
-                    continue
-                raw = resp.read(4 * 1024 * 1024)
-            if not raw:
-                continue
-            with open(tmp_path, "wb") as f:
-                f.write(raw)
-            with Image.open(tmp_path) as im:
-                im.verify()
-            with Image.open(tmp_path) as im:
-                w, h = im.size
-                if w < 64 or h < 36:
-                    continue
-                rgb = im.convert("RGB")
-                rgb.thumbnail((320, 200))
-                rgb.save(salida_png, format="PNG")
-            try:
-                os.remove(tmp_path)
-            except Exception:
-                pass
-            return salida_png
-        except Exception:
-            try:
-                if os.path.exists(tmp_path):
-                    os.remove(tmp_path)
-            except Exception:
-                pass
-
-    return ""
+    rgb.thumbnail((320, 200))
+    tmp = salida + ".tmp"
+    rgb.save(tmp, format="PNG")
+    os.replace(tmp, salida)
+    return salida
 
 
 class RhamScanVstApp:
@@ -628,6 +663,7 @@ class RhamScanVstApp:
         self.miniaturas_dir = os.path.join(self.datos_dir, "miniaturas")
         self.catalogo_path = os.path.join(self.datos_dir, "catalogo.json")
         self.config_path = os.path.join(self.datos_dir, "config_ia.json")
+        self.imagenes_local_path = os.path.join(self.datos_dir, "imagenes_vst.json")
 
         os.makedirs(self.datos_dir, exist_ok=True)
         os.makedirs(self.miniaturas_dir, exist_ok=True)
@@ -666,8 +702,8 @@ class RhamScanVstApp:
 
         if self.config_data.get("escanear_al_iniciar"):
             self.root.after(200, lambda: self._escanear_rutas_configuradas(silencioso=True))
-        if self.config_data.get("sincronizar_miniaturas_al_iniciar") and not self.var_bypass_red.get():
-            self.root.after(450, lambda: self._sincronizar_miniaturas_auto(silencioso=True))
+        # Al abrir la app, valida el listado de GitHub y descarga las imágenes que falten
+        self.root.after(700, lambda: self._sincronizar_imagenes_listado(silencioso=True))
 
     @staticmethod
     def _tiene_info_ia(plugin: dict, desc: str = "") -> bool:
@@ -703,7 +739,6 @@ class RhamScanVstApp:
             "carpeta_miniaturas": os.path.join(self.datos_dir, "miniaturas"),
             "daw_referencia": "",
             "escanear_al_iniciar": False,
-            "sincronizar_miniaturas_al_iniciar": False,
             "proveedor_ia": "Groq",
             "api_key_ia": "",
             "modelo_ia": MODELO_GROQ_DEFECTO,
@@ -721,9 +756,6 @@ class RhamScanVstApp:
                     if "daw_referencia" in data:
                         cfg["daw_referencia"] = str(data.get("daw_referencia") or "").strip()
                     cfg["escanear_al_iniciar"] = bool(data.get("escanear_al_iniciar", False))
-                    cfg["sincronizar_miniaturas_al_iniciar"] = bool(
-                        data.get("sincronizar_miniaturas_al_iniciar", False)
-                    )
                     prov = str(data.get("proveedor_ia") or "").strip()
                     if prov in PROVEEDORES_IA:
                         cfg["proveedor_ia"] = prov
@@ -783,7 +815,7 @@ class RhamScanVstApp:
                     "miniatura": str(p.get("miniatura") or ""),
                     "descripcion": desc,
                     "origen_descripcion": origen,
-                    "intentos_ia": int(p.get("intentos_ia") or 0),  # CAMBIO
+                    "intentos_ia": int(p.get("intentos_ia") or 0),
                 }
                 self.plugins.append(item)
                 clave = item["ruta"] or item["nombre"]
@@ -1142,7 +1174,6 @@ class RhamScanVstApp:
             font=("Segoe UI", 8, "bold"),
         ).pack(side=tk.LEFT, padx=(0, 12))
 
-        # CAMBIO: botones de reinicio
         tk.Button(
             bottom,
             text="REINICIAR IA",
@@ -1365,7 +1396,7 @@ class RhamScanVstApp:
                             "miniatura": "",
                             "descripcion": "",
                             "origen_descripcion": "local",
-                            "intentos_ia": 0,  # CAMBIO
+                            "intentos_ia": 0,
                         }
                         item["descripcion"] = regla_local_descripcion(item)
                         self.plugins.append(item)
@@ -1377,6 +1408,8 @@ class RhamScanVstApp:
         self.var_estado.set(
             f"Escaneo completado ({len(rutas_existentes)} ruta(s)): {nuevos} plugin(s) nuevo(s)."
         )
+        # Después de escanear, busca imagen oficial para los plugins que no la tienen
+        self.root.after(100, lambda: self._sincronizar_imagenes_listado(silencioso=True))
 
     def _sincronizar_descripciones_lotes(self):
         if self._ocupado:
@@ -1395,7 +1428,6 @@ class RhamScanVstApp:
             )
             return
 
-        # CAMBIO: excluir plugins que ya agotaron sus intentos
         pendientes = [
             p
             for p in self.plugins
@@ -1446,7 +1478,6 @@ class RhamScanVstApp:
                         )
                         continue
 
-                    # CAMBIO: cada respuesta exitosa cuenta como una pasada por plugin
                     for p in lote:
                         p["intentos_ia"] = int(p.get("intentos_ia") or 0) + 1
 
@@ -1480,51 +1511,71 @@ class RhamScanVstApp:
         threading.Thread(target=worker, daemon=True).start()
 
     def _sincronizar_miniaturas_auto(self, silencioso: bool = False):
+        # Solo usa el listado oficial de GitHub
+        self._sincronizar_imagenes_listado(silencioso=silencioso)
+
+    @staticmethod
+    def _necesita_imagen_oficial(plugin: dict) -> bool:
+        ruta = str(plugin.get("miniatura") or "")
+        return not (os.path.basename(ruta).startswith("oficial_") and os.path.isfile(ruta))
+
+    def _sincronizar_imagenes_listado(self, silencioso: bool = False):
         if self._ocupado:
             return
         if self.var_bypass_red.get():
             if not silencioso:
-                messagebox.showinfo(APP_TITULO, "BYPASS RED está activo; desactívalo para descargar miniaturas.")
+                messagebox.showinfo(APP_TITULO, "BYPASS RED está activo; desactívalo para descargar imágenes.")
             return
         if not PIL_DISPONIBLE:
             if not silencioso:
-                messagebox.showwarning(APP_TITULO, "Pillow (PIL) no está instalado para validar/guardar miniaturas.")
-            return
-
-        os.makedirs(self.miniaturas_dir, exist_ok=True)
-        pendientes = [p for p in self.plugins if not str(p.get("miniatura") or "").strip()]
-        if not pendientes:
-            self._guardar_catalogo()
-            if not silencioso:
-                messagebox.showinfo(APP_TITULO, "No hay plugins pendientes de miniatura.")
+                messagebox.showwarning(APP_TITULO, "Pillow (PIL) no está instalado para procesar imágenes.")
             return
 
         self._ocupado = True
 
         def worker():
-            encontradas = 0
+            descargadas = 0
+            pendientes_total = 0
             try:
+                listado, msg_listado = sincronizar_listado_github(self.imagenes_local_path)
+                self.root.after(0, lambda m=msg_listado: self.var_estado.set(m))
+                if listado is None:
+                    return
+
+                entradas = preparar_entradas_listado(listado)
+                pendientes = [p for p in self.plugins if self._necesita_imagen_oficial(p)]
+                pendientes_total = len(pendientes)
+
                 for i, p in enumerate(pendientes, start=1):
+                    ent = buscar_entrada_listado(p, entradas)
+                    if not ent:
+                        continue
                     self.root.after(
                         0,
-                        lambda cur=i, tot=len(pendientes), nom=p.get("nombre", ""): self.var_estado.set(
-                            f"Buscando miniatura ({cur}/{tot}): {nom}"
+                        lambda cur=i, tot=pendientes_total, nom=p.get("nombre", ""): self.var_estado.set(
+                            f"Imagen oficial ({cur}/{tot}): {nom}"
                         ),
                     )
-                    ruta_img = buscar_y_descargar_miniatura(p, self.miniaturas_dir)
-                    if ruta_img:
-                        p["miniatura"] = ruta_img
-                        encontradas += 1
-                    if i % 10 == 0:
+                    try:
+                        ruta = descargar_imagen_oficial(p, ent["imagen"], self.miniaturas_dir)
+                        if ruta:
+                            p["miniatura"] = ruta
+                            descargadas += 1
+                    except Exception:
+                        continue  # queda pendiente para el siguiente intento
+                    if descargadas and descargadas % 10 == 0:
                         self.root.after(0, self._guardar_catalogo)
+            except Exception as e:
+                self.root.after(0, lambda err=e: self.var_estado.set(f"Error al sincronizar imágenes: {err}"))
             finally:
                 def finalizar():
                     self._ocupado = False
                     self._guardar_catalogo()
+                    self._refrescar_tabla()
                     if self.plugin_seleccionado:
                         self._mostrar_inspector(self.plugin_seleccionado)
                     self.var_estado.set(
-                        f"Miniaturas auto-cache: {encontradas} encontrada(s) de {len(pendientes)}."
+                        f"Imágenes oficiales: {descargadas} nueva(s) de {pendientes_total} pendiente(s)."
                     )
 
                 self.root.after(0, finalizar)
@@ -1649,7 +1700,6 @@ class RhamScanVstApp:
         except Exception as e:
             lbl_resultado.config(text=f"Error al limpiar: {e}", fg=COLOR_ERROR)
 
-    # CAMBIO: ventana de confirmación con ACEPTAR / CANCELAR
     def _confirmar_accion(self, titulo: str, texto: str) -> bool:
         resultado = {"ok": False}
 
@@ -1760,8 +1810,8 @@ class RhamScanVstApp:
     def _abrir_config(self):
         win = tk.Toplevel(self.root)
         win.title(f"{APP_TITULO} - Configuración")
-        win.geometry("700x660")
-        win.minsize(640, 600)
+        win.geometry("700x620")
+        win.minsize(640, 560)
         win.configure(bg=COLOR_PANEL)
         win.transient(self.root)
         win.grab_set()
@@ -2019,22 +2069,7 @@ class RhamScanVstApp:
             activebackground=COLOR_PANEL,
             activeforeground=COLOR_TEXTO,
             font=("Segoe UI", 9),
-        ).pack(anchor=tk.W, padx=18, pady=(2, 2))
-
-        var_mini_init = tk.BooleanVar(
-            value=bool(self.config_data.get("sincronizar_miniaturas_al_iniciar", False))
-        )
-        tk.Checkbutton(
-            win,
-            text="Sincronizar miniaturas pendientes al iniciar (si hay red)",
-            variable=var_mini_init,
-            bg=COLOR_PANEL,
-            fg=COLOR_TEXTO,
-            selectcolor="#101318",
-            activebackground=COLOR_PANEL,
-            activeforeground=COLOR_TEXTO,
-            font=("Segoe UI", 9),
-        ).pack(anchor=tk.W, padx=18, pady=(0, 8))
+        ).pack(anchor=tk.W, padx=18, pady=(2, 8))
 
         footer = tk.Frame(win, bg=COLOR_PANEL)
         footer.pack(fill=tk.X, padx=18, pady=(4, 14))
@@ -2068,7 +2103,6 @@ class RhamScanVstApp:
             )
             self.config_data["daw_referencia"] = var_daw.get().strip()
             self.config_data["escanear_al_iniciar"] = bool(var_scan_init.get())
-            self.config_data["sincronizar_miniaturas_al_iniciar"] = bool(var_mini_init.get())
             self.config_data["proveedor_ia"] = prov_final
             self.config_data["api_key_ia"] = var_key.get().strip()
             self.config_data["modelo_ia"] = mod_final
