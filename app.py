@@ -300,7 +300,7 @@ def _llamar_ia_texto(
     proveedor: str,
     api_key: str,
     modelo: str,
-    timeout: int = 25,
+    timeout: int = 90,
 ) -> str:
     limpiar_variables_proxy()
     prov = (proveedor or "Gemini").strip().lower()
@@ -351,7 +351,7 @@ def _llamar_ia_texto(
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.2},
+        "generationConfig": {"maxOutputTokens": 64},
     }
     req = Request(
         url,
@@ -389,7 +389,7 @@ def probar_conexion_ia(proveedor: str, api_key: str, modelo: str) -> tuple[bool,
             proveedor=proveedor,
             api_key=api_key,
             modelo=modelo,
-            timeout=15,
+            timeout=90,
         )
         if respuesta.strip():
             return True, f"OK · Conexión verificada con {proveedor}."
@@ -445,7 +445,7 @@ def describir_lote_ia(
         proveedor=proveedor,
         api_key=api_key,
         modelo=modelo,
-        timeout=30,
+        timeout=90,
     )
     mapa_id = _extraer_json_objeto(texto_resp)
 
