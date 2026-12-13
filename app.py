@@ -319,7 +319,7 @@ def _llamar_ia_texto(
     opener = build_opener(ProxyHandler({}))
 
     if prov == "groq":
-        url = _sanitizar_url("[https://api.groq.com/openai/v1/chat/completions](https://api.groq.com/openai/v1/chat/completions)")
+        url = _sanitizar_url("https://api.groq.com/openai/v1/chat/completions")
         payload = {
             "model": modelo_limpio,
             "messages": [{"role": "user", "content": prompt}],
@@ -343,32 +343,43 @@ def _llamar_ia_texto(
         msg = (choices[0] or {}).get("message") or {}
         return str(msg.get("content") or "")
 
-    for version_api in ("v1beta", "v1"):
-        url = _sanitizar_url(
-            f"[https://generativelanguage.googleapis.com/](https://generativelanguage.googleapis.com/){version_api}/models/"
-            f"{quote(modelo_limpio, safe='')}:generateContent?key={quote(api_key, safe='')}"
-        )
-        payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.2},
-        }
-        req = Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json", "User-Agent": f"{APP_TITULO}/1.5"},
-            method="POST",
-        )
-        try:
-            with opener.open(req, timeout=timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            partes = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
-            return "".join(str(pt.get("text", "")) for pt in partes if isinstance(pt, dict))
-        except HTTPError as e:
-            if e.code == 404 and version_api == "v1beta":
-                continue
-            raise
+    # Gemini API: URL REST correcta. No concatenar enlaces Markdown.
+    # La API key se envía en el encabezado x-goog-api-key.
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{quote(modelo_limpio, safe='')}:generateContent"
+    )
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.2},
+    }
+    req = Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+            "User-Agent": f"{APP_TITULO}/1.5",
+        },
+        method="POST",
+    )
+    with opener.open(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
 
-    return ""
+    partes = (
+        ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")
+        or []
+    )
+    texto = "".join(
+        str(pt.get("text", ""))
+        for pt in partes
+        if isinstance(pt, dict)
+    )
+    if not texto.strip():
+        motivo = (data.get("promptFeedback") or {}).get("blockReason")
+        if motivo:
+            raise RuntimeError(f"Gemini no generó texto. Motivo de bloqueo: {motivo}")
+    return texto
 
 
 def probar_conexion_ia(proveedor: str, api_key: str, modelo: str) -> tuple[bool, str]:
@@ -455,7 +466,7 @@ def _http_get_json(url: str, timeout: int = 8) -> dict:
     req = Request(
         url_limpia,
         headers={
-            "User-Agent": f"{APP_TITULO}/1.5 ([https://github.com/rham-scan-vst](https://github.com/rham-scan-vst); open-catalog-lookup)",
+            "User-Agent": f"{APP_TITULO}/1.5 (https://github.com/rham-scan-vst; open-catalog-lookup)",
             "Accept": "application/json",
         },
     )
@@ -503,7 +514,7 @@ def buscar_y_descargar_miniatura(plugin: dict, dest_dir: str) -> str:
     candidatos_url: list[str] = []
 
     try:
-        ov_url = f"[https://api.openverse.org/v1/images/?q=](https://api.openverse.org/v1/images/?q=){quote(query)}&page_size=5"
+        ov_url = f"https://api.openverse.org/v1/images/?q={quote(query)}&page_size=5"
         ov_data = _http_get_json(ov_url, timeout=8)
         for item in ov_data.get("results") or []:
             if not isinstance(item, dict):
@@ -524,7 +535,7 @@ def buscar_y_descargar_miniatura(plugin: dict, dest_dir: str) -> str:
     if not candidatos_url:
         try:
             wm_url = (
-                "[https://commons.wikimedia.org/w/api.php?action=query&list=search](https://commons.wikimedia.org/w/api.php?action=query&list=search)"
+                "https://commons.wikimedia.org/w/api.php?action=query&list=search"
                 f"&srsearch={quote(query)}&srnamespace=6&format=json&srlimit=4"
             )
             wm_data = _http_get_json(wm_url, timeout=8)
@@ -534,7 +545,7 @@ def buscar_y_descargar_miniatura(plugin: dict, dest_dir: str) -> str:
                     continue
                 time.sleep(0.35)
                 info_url = (
-                    "[https://commons.wikimedia.org/w/api.php?action=query](https://commons.wikimedia.org/w/api.php?action=query)"
+                    "https://commons.wikimedia.org/w/api.php?action=query"
                     f"&titles={quote(titulo)}&prop=imageinfo&iiprop=url|size&iiurlwidth=320&format=json"
                 )
                 info_data = _http_get_json(info_url, timeout=8)
@@ -559,7 +570,7 @@ def buscar_y_descargar_miniatura(plugin: dict, dest_dir: str) -> str:
             req = Request(
                 u_limpia,
                 headers={
-                    "User-Agent": f"{APP_TITULO}/1.5 ([https://github.com/rham-scan-vst](https://github.com/rham-scan-vst))",
+                    "User-Agent": f"{APP_TITULO}/1.5 (https://github.com/rham-scan-vst)",
                     "Accept": "image/*",
                 },
             )
