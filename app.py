@@ -541,7 +541,7 @@ def preparar_entradas_listado(listado: dict) -> list[dict]:
             continue
         url = _sanitizar_url(str(e.get("imagen") or ""))
         if not url.startswith(("http://", "https://")):
-            continue  # ignora marcadores tipo REEMPLAZAR_CON_URL_REAL
+            continue  # ignora marcadores tipo WEB o REEMPLAZAR_CON_URL_REAL
         nombre = str(e.get("nombre") or "")
         fabricante = str(e.get("fabricante") or "")
         entradas.append(
@@ -693,8 +693,6 @@ class RhamScanVstApp:
         self.var_busqueda = tk.StringVar()
         self.var_cat_filtro = tk.StringVar(value="TODAS")
         self.var_solo_fav = tk.BooleanVar(value=False)
-        self.var_solo_local = tk.BooleanVar(value=False)
-        self.var_bypass_red = tk.BooleanVar(value=False)
         self.var_categoria_det = tk.StringVar(value="AUTO")
         self.var_daw_visible = tk.StringVar(value="")
         self.var_estado = tk.StringVar(value="Listo.")
@@ -879,32 +877,6 @@ class RhamScanVstApp:
             padx=9,
             pady=4,
             command=self._sincronizar_descripciones_lotes,
-        ).pack(side=tk.LEFT, padx=3)
-
-        tk.Button(
-            top,
-            text="MINIATURAS AUTO",
-            bg="#1E2430",
-            fg=COLOR_TEXTO,
-            activebackground="#2A3140",
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=9,
-            pady=4,
-            command=lambda: self._sincronizar_miniaturas_auto(silencioso=False),
-        ).pack(side=tk.LEFT, padx=3)
-
-        tk.Button(
-            top,
-            text="EXPORTAR TXT",
-            bg="#1E2430",
-            fg=COLOR_TEXTO,
-            activebackground="#2A3140",
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=9,
-            pady=4,
-            command=self._exportar_reporte_txt,
         ).pack(side=tk.LEFT, padx=3)
 
         tk.Button(
@@ -1144,21 +1116,9 @@ class RhamScanVstApp:
         )
         self.lbl_det_ruta.pack(fill=tk.X)
 
+        # Barra inferior: controles a la izquierda, estado a la derecha
         bottom = tk.Frame(self.root, bg=COLOR_FONDO, padx=12, pady=8)
         bottom.pack(fill=tk.X)
-
-        tk.Checkbutton(
-            bottom,
-            text="SOLO-LOCAL",
-            variable=self.var_solo_local,
-            command=self._refrescar_tabla,
-            bg=COLOR_FONDO,
-            fg=COLOR_TEXTO,
-            selectcolor=COLOR_PANEL,
-            activebackground=COLOR_FONDO,
-            activeforeground=COLOR_TEXTO,
-            font=("Segoe UI", 8, "bold"),
-        ).pack(side=tk.LEFT, padx=(0, 8))
 
         tk.Checkbutton(
             bottom,
@@ -1171,19 +1131,33 @@ class RhamScanVstApp:
             activebackground=COLOR_FONDO,
             activeforeground=COLOR_DESCRIPCION,
             font=("Segoe UI", 8, "bold"),
-        ).pack(side=tk.LEFT, padx=(0, 8))
-
-        tk.Checkbutton(
-            bottom,
-            text="BYPASS RED",
-            variable=self.var_bypass_red,
-            bg=COLOR_FONDO,
-            fg=COLOR_TEXTO,
-            selectcolor=COLOR_PANEL,
-            activebackground=COLOR_FONDO,
-            activeforeground=COLOR_TEXTO,
-            font=("Segoe UI", 8, "bold"),
         ).pack(side=tk.LEFT, padx=(0, 12))
+
+        tk.Button(
+            bottom,
+            text="MINIATURAS UPGRADE",
+            bg="#1E2430",
+            fg=COLOR_TEXTO,
+            activebackground="#2A3140",
+            relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"),
+            padx=9,
+            pady=4,
+            command=lambda: self._sincronizar_miniaturas_auto(silencioso=False),
+        ).pack(side=tk.LEFT, padx=3)
+
+        tk.Button(
+            bottom,
+            text="EXPORTAR TXT",
+            bg="#1E2430",
+            fg=COLOR_TEXTO,
+            activebackground="#2A3140",
+            relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"),
+            padx=9,
+            pady=4,
+            command=self._exportar_reporte_txt,
+        ).pack(side=tk.LEFT, padx=3)
 
         tk.Button(
             bottom,
@@ -1195,7 +1169,7 @@ class RhamScanVstApp:
             padx=9,
             pady=4,
             command=self._reiniciar_ia,
-        ).pack(side=tk.LEFT, padx=(12, 4))
+        ).pack(side=tk.LEFT, padx=3)
 
         tk.Button(
             bottom,
@@ -1207,7 +1181,7 @@ class RhamScanVstApp:
             padx=9,
             pady=4,
             command=self._reiniciar_catalogo_completo,
-        ).pack(side=tk.LEFT, padx=4)
+        ).pack(side=tk.LEFT, padx=3)
 
         tk.Label(
             bottom,
@@ -1241,13 +1215,10 @@ class RhamScanVstApp:
         texto = self.var_busqueda.get().strip().lower()
         cat_filtro = self.var_cat_filtro.get()
         solo_fav = self.var_solo_fav.get()
-        solo_local = self.var_solo_local.get()
 
         filtrados = []
         for p in self.plugins:
             if solo_fav and not p.get("favorito"):
-                continue
-            if solo_local and not p.get("ruta"):
                 continue
             if cat_filtro != "TODAS" and p.get("categoria") != cat_filtro:
                 continue
@@ -1425,9 +1396,6 @@ class RhamScanVstApp:
     def _sincronizar_descripciones_lotes(self):
         if self._ocupado:
             return
-        if self.var_bypass_red.get():
-            messagebox.showinfo(APP_TITULO, "BYPASS RED está activo; desactívalo para consultar la API de IA.")
-            return
 
         proveedor = str(self.config_data.get("proveedor_ia") or "Groq").strip()
         api_key = str(self.config_data.get("api_key_ia") or "").strip()
@@ -1522,7 +1490,7 @@ class RhamScanVstApp:
         threading.Thread(target=worker, daemon=True).start()
 
     def _sincronizar_miniaturas_auto(self, silencioso: bool = False):
-        # Solo usa el listado oficial de GitHub
+        # MINIATURAS UPGRADE: solo usa el listado oficial de GitHub
         self._sincronizar_imagenes_listado(silencioso=silencioso)
 
     @staticmethod
@@ -1532,10 +1500,6 @@ class RhamScanVstApp:
 
     def _sincronizar_imagenes_listado(self, silencioso: bool = False):
         if self._ocupado:
-            return
-        if self.var_bypass_red.get():
-            if not silencioso:
-                messagebox.showinfo(APP_TITULO, "BYPASS RED está activo; desactívalo para descargar imágenes.")
             return
         if not PIL_DISPONIBLE:
             if not silencioso:
