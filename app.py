@@ -39,7 +39,7 @@ COLOR_ERROR = "#EF4444"
 COLOR_INFO_IA = "#38BDF8"  # mismo azul que "Formato: VST3 · Arq: 64-bit"
 
 PROVEEDORES_IA = ["Groq", "Gemini"]
-MODELO_GEMINI_DEFECTO = "gemini-3.8-flash"
+MODELO_GEMINI_DEFECTO = "gemini-3.5-flash-lite"
 MODELO_GROQ_DEFECTO = "openai/gpt-oss-120b"
 TAMANO_LOTE_IA = 30
 MAX_INTENTOS_IA = 2
