@@ -31,13 +31,14 @@ COLOR_TEXTO = "#E6EDF3"
 COLOR_MUTED = "#9AA4B2"
 COLOR_ACENTO = "#F97316"
 COLOR_DESCRIPCION = "#d5f711"
+COLOR_DAW = "#7DD3FC"
 COLOR_EXITO = "#22C55E"
 COLOR_ERROR = "#EF4444"
 
 PROVEEDORES_IA = ["Gemini", "Groq"]
 MODELO_GEMINI_DEFECTO = "gemini-3.8-flash"
 MODELO_GROQ_DEFECTO = "openai/gpt-oss-120b"
-TAMANO_LOTE_IA = 25
+TAMANO_LOTE_IA = 35
 FALLBACK_HONESTO = "Módulo o efecto de audio (sin detalle confirmado)"
 
 RUTAS_VST_DEFECTO = [
@@ -52,6 +53,7 @@ CARPETAS_TECNICAS_IGNORAR = {
     "plugins",
     "common files",
     "steinberg",
+    "contents",
     "x64",
     "x86",
     "x86_64",
@@ -432,7 +434,7 @@ def describir_lote_ia(
         proveedor=proveedor,
         api_key=api_key,
         modelo=modelo,
-        timeout=25,
+        timeout=30,
     )
     mapa_id = _extraer_json_objeto(texto_resp)
 
@@ -600,8 +602,8 @@ class RhamScanVstApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title(APP_TITULO)
-        self.root.geometry("1180x730")
-        self.root.minsize(940, 580)
+        self.root.geometry("1220x730")
+        self.root.minsize(960, 580)
         self.root.configure(bg=COLOR_FONDO)
 
         self.portable_dir = obtener_directorio_portable()
@@ -651,8 +653,8 @@ class RhamScanVstApp:
             self.root.after(450, lambda: self._sincronizar_miniaturas_auto(silencioso=True))
 
     @staticmethod
-    def _tiene_info_ia(plugin: dict, desc: str) -> bool:
-        texto = (desc or "").strip()
+    def _tiene_info_ia(plugin: dict, desc: str = "") -> bool:
+        texto = (desc if desc else str(plugin.get("descripcion") or "")).strip()
         if not texto:
             return False
         if plugin.get("origen_descripcion") == "ia":
@@ -736,6 +738,8 @@ class RhamScanVstApp:
                     continue
                 nombre = str(p.get("nombre") or "Plugin sin nombre")
                 fabricante = str(p.get("fabricante") or "Desconocido")
+                if fabricante.strip().lower() in CARPETAS_TECNICAS_IGNORAR:
+                    fabricante = "Desconocido"
                 ruta = str(p.get("ruta") or "")
                 cat = str(p.get("categoria") or "").strip().upper()
                 if not cat or cat == "AUTO":
@@ -859,7 +863,7 @@ class RhamScanVstApp:
             top,
             textvariable=self.var_daw_visible,
             bg=COLOR_PANEL,
-            fg="#38BDF8",
+            fg=COLOR_DAW,
             font=("Segoe UI", 8, "bold"),
         ).pack(side=tk.RIGHT, padx=(6, 10))
 
@@ -937,17 +941,19 @@ class RhamScanVstApp:
             foreground=[("selected", "#FFFFFF")],
         )
 
-        cols = ("plugin", "fabricante", "categoria", "formato")
+        cols = ("plugin", "fabricante", "categoria", "formato", "resumen")
         self.tabla = ttk.Treeview(tabla_frame, columns=cols, show="headings", style="Rham.Treeview")
         self.tabla.heading("plugin", text="PLUGIN VST ▲", command=lambda: self._ordenar_por_columna("plugin"))
         self.tabla.heading("fabricante", text="FABRICANTE", command=lambda: self._ordenar_por_columna("fabricante"))
         self.tabla.heading("categoria", text="CATEGORÍA", command=lambda: self._ordenar_por_columna("categoria"))
         self.tabla.heading("formato", text="FORMATO", command=lambda: self._ordenar_por_columna("formato"))
+        self.tabla.heading("resumen", text="RESUMEN", command=lambda: self._ordenar_por_columna("resumen"))
 
-        self.tabla.column("plugin", width=260, anchor=tk.W)
-        self.tabla.column("fabricante", width=170, anchor=tk.W)
-        self.tabla.column("categoria", width=105, anchor=tk.CENTER)
+        self.tabla.column("plugin", width=250, anchor=tk.W)
+        self.tabla.column("fabricante", width=165, anchor=tk.W)
+        self.tabla.column("categoria", width=100, anchor=tk.CENTER)
         self.tabla.column("formato", width=85, anchor=tk.CENTER)
+        self.tabla.column("resumen", width=85, anchor=tk.CENTER)
 
         scroll_y = ttk.Scrollbar(tabla_frame, orient=tk.VERTICAL, command=self.tabla.yview)
         self.tabla.configure(yscrollcommand=scroll_y.set)
@@ -1138,6 +1144,7 @@ class RhamScanVstApp:
             "fabricante": "FABRICANTE",
             "categoria": "CATEGORÍA",
             "formato": "FORMATO",
+            "resumen": "RESUMEN",
         }
         flecha = " ▲" if self.orden_ascendente else " ▼"
         for k, texto_base in titulos_base.items():
@@ -1173,6 +1180,7 @@ class RhamScanVstApp:
             "fabricante": lambda x: str(x.get("fabricante") or "").lower(),
             "categoria": lambda x: str(x.get("categoria") or "").lower(),
             "formato": lambda x: str(x.get("formato") or "").lower(),
+            "resumen": lambda x: "1" if self._tiene_info_ia(x) else "0",
         }
         key_fn = clave_mapa.get(self.columna_orden, clave_mapa["plugin"])
         filtrados.sort(key=key_fn, reverse=not self.orden_ascendente)
@@ -1182,6 +1190,7 @@ class RhamScanVstApp:
         for idx, p in enumerate(filtrados):
             estrella = "★ " if p.get("favorito") else ""
             nombre_mostrar = f"{estrella}{p.get('nombre', '')}"
+            estado_resumen = "OK" if self._tiene_info_ia(p) else ""
             self.tabla.insert(
                 "",
                 tk.END,
@@ -1191,6 +1200,7 @@ class RhamScanVstApp:
                     p.get("fabricante", "Desconocido"),
                     p.get("categoria", "OTRO"),
                     p.get("formato", "VST3"),
+                    estado_resumen,
                 ),
             )
 
@@ -1350,6 +1360,13 @@ class RhamScanVstApp:
             messagebox.showinfo(APP_TITULO, "Todos los plugins ya tienen descripción guardada en catálogo.")
             return
 
+        pendientes.sort(
+            key=lambda p: (
+                str(p.get("fabricante") or "").strip().lower(),
+                str(p.get("nombre") or "").strip().lower(),
+            )
+        )
+
         self._ocupado = True
 
         def worker():
@@ -1358,10 +1375,12 @@ class RhamScanVstApp:
             try:
                 for idx_lote in range(total_lotes):
                     lote = pendientes[idx_lote * TAMANO_LOTE_IA : (idx_lote + 1) * TAMANO_LOTE_IA]
+                    fab_inicio = lote[0].get("fabricante") or "Desconocido"
+                    fab_fin = lote[-1].get("fabricante") or "Desconocido"
                     self.root.after(
                         0,
-                        lambda a=idx_lote + 1, b=total_lotes: self.var_estado.set(
-                            f"RESUMEN IA VST ({proveedor}) · lote {a}/{b}..."
+                        lambda a=idx_lote + 1, b=total_lotes, f1=fab_inicio, f2=fab_fin: self.var_estado.set(
+                            f"RESUMEN IA VST ({proveedor}) · lote {a}/{b} [{f1} → {f2}]..."
                         ),
                     )
                     try:
@@ -1458,6 +1477,15 @@ class RhamScanVstApp:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    @staticmethod
+    def _formatear_celda_txt(texto: str, max_len: int) -> str:
+        limpio = str(texto or "").strip()
+        if len(limpio) > max_len:
+            if max_len > 1:
+                return limpio[: max_len - 1] + "…"
+            return limpio[:max_len]
+        return limpio
+
     def _exportar_reporte_txt(self):
         lista = self.plugins_visibles if self.plugins_visibles else self.plugins
         if not lista:
@@ -1511,14 +1539,29 @@ class RhamScanVstApp:
             grupo = sorted(por_categoria[cat], key=lambda x: str(x.get("nombre") or "").lower())
             lineas.append(f"[ {cat} ] ({len(grupo)} plugins)")
             lineas.append("-" * 78)
+
+            filas_prep = []
+            max_nom = 10
+            max_fab = 10
             for p in grupo:
-                nombre = str(p.get("nombre") or "Plugin sin nombre")
-                fab = str(p.get("fabricante") or "Desconocido")
+                nom_raw = str(p.get("nombre") or "Plugin sin nombre")
+                fab_raw = str(p.get("fabricante") or "Desconocido")
+                if fab_raw.strip().lower() in CARPETAS_TECNICAS_IGNORAR:
+                    fab_raw = "Desconocido"
+                nom = self._formatear_celda_txt(nom_raw, 42)
+                fab = self._formatear_celda_txt(fab_raw, 24)
                 fmt = str(p.get("formato") or "VST3")
                 arq = str(p.get("arquitectura") or "64-bit")
                 mini = str(p.get("miniatura") or "").strip()
                 estado_mini = "En caché" if (mini and os.path.isfile(mini)) else "Pendiente"
-                lineas.append(f"- {nombre} | {fab} | {fmt} ({arq}) | [Miniatura: {estado_mini}]")
+                max_nom = max(max_nom, len(nom))
+                max_fab = max(max_fab, len(fab))
+                filas_prep.append((nom, fab, f"{fmt} ({arq})", estado_mini))
+
+            for nom, fab, fmt_arq, estado_mini in filas_prep:
+                lineas.append(
+                    f"- {nom.ljust(max_nom)} | {fab.ljust(max_fab)} | {fmt_arq:<14} | [Miniatura: {estado_mini}]"
+                )
             lineas.append("")
 
         try:
@@ -1565,7 +1608,7 @@ class RhamScanVstApp:
             win,
             text="CONFIGURACIÓN DEL PORTABLE",
             bg=COLOR_PANEL,
-            fg="#38BDF8",
+            fg=COLOR_DAW,
             font=("Segoe UI", 13, "bold"),
         ).pack(anchor=tk.W, padx=18, pady=(12, 8))
 
