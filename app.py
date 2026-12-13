@@ -620,8 +620,11 @@ def _a_rgb_sobre_fondo(im):
     return im.convert("RGB")
 
 
-def descargar_imagen_oficial(plugin: dict, url: str, dest_dir: str) -> str:
-    """Descarga la imagen, la normaliza y la guarda como PNG en la caché local."""
+def descargar_imagen_oficial(plugin: dict, url: str, dest_dir: str, forzar: bool = False) -> str:
+    """
+    Descarga la imagen, la normaliza y la guarda como PNG en la caché local.
+    Con forzar=False reutiliza el archivo existente; con forzar=True siempre descarga.
+    """
     if not PIL_DISPONIBLE:
         return ""
     os.makedirs(dest_dir, exist_ok=True)
@@ -631,7 +634,7 @@ def descargar_imagen_oficial(plugin: dict, url: str, dest_dir: str) -> str:
     semilla = hashlib.md5(f"{nombre}|{fabricante}".encode("utf-8")).hexdigest()[:12]
     salida = os.path.join(dest_dir, f"oficial_{semilla}.png")
 
-    if os.path.isfile(salida):
+    if not forzar and os.path.isfile(salida):
         try:
             with Image.open(salida) as im:
                 im.verify()
@@ -709,7 +712,7 @@ class RhamScanVstApp:
 
         if self.config_data.get("escanear_al_iniciar"):
             self.root.after(200, lambda: self._escanear_rutas_configuradas(silencioso=True))
-        # Al abrir la app, valida el listado de GitHub y descarga las imágenes que falten
+        # Al abrir la app, valida el listado de GitHub y descarga las imágenes que falten o cambiaron
         self.root.after(700, lambda: self._sincronizar_imagenes_listado(silencioso=True))
 
     @staticmethod
@@ -822,6 +825,7 @@ class RhamScanVstApp:
                     "ruta": ruta,
                     "favorito": bool(p.get("favorito", False)),
                     "miniatura": str(p.get("miniatura") or ""),
+                    "imagen_url": str(p.get("imagen_url") or ""),
                     "descripcion": desc,
                     "origen_descripcion": origen,
                     "intentos_ia": int(p.get("intentos_ia") or 0),
@@ -877,6 +881,19 @@ class RhamScanVstApp:
             padx=9,
             pady=4,
             command=self._sincronizar_descripciones_lotes,
+        ).pack(side=tk.LEFT, padx=3)
+
+        tk.Button(
+            top,
+            text="MINIATURAS UPGRADE",
+            bg="#1E2430",
+            fg=COLOR_TEXTO,
+            activebackground="#2A3140",
+            relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"),
+            padx=9,
+            pady=4,
+            command=lambda: self._sincronizar_miniaturas_auto(silencioso=False),
         ).pack(side=tk.LEFT, padx=3)
 
         tk.Button(
@@ -1135,19 +1152,6 @@ class RhamScanVstApp:
 
         tk.Button(
             bottom,
-            text="MINIATURAS UPGRADE",
-            bg="#1E2430",
-            fg=COLOR_TEXTO,
-            activebackground="#2A3140",
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=9,
-            pady=4,
-            command=lambda: self._sincronizar_miniaturas_auto(silencioso=False),
-        ).pack(side=tk.LEFT, padx=3)
-
-        tk.Button(
-            bottom,
             text="EXPORTAR TXT",
             bg="#1E2430",
             fg=COLOR_TEXTO,
@@ -1376,6 +1380,7 @@ class RhamScanVstApp:
                             "ruta": ruta_full,
                             "favorito": False,
                             "miniatura": "",
+                            "imagen_url": "",
                             "descripcion": "",
                             "origen_descripcion": "local",
                             "intentos_ia": 0,
@@ -1390,7 +1395,7 @@ class RhamScanVstApp:
         self.var_estado.set(
             f"Escaneo completado ({len(rutas_existentes)} ruta(s)): {nuevos} plugin(s) nuevo(s)."
         )
-        # Después de escanear, busca imagen oficial para los plugins que no la tienen
+        # Después de escanear, busca imagen oficial para los plugins nuevos o cambiados
         self.root.after(100, lambda: self._sincronizar_imagenes_listado(silencioso=True))
 
     def _sincronizar_descripciones_lotes(self):
@@ -1490,13 +1495,20 @@ class RhamScanVstApp:
         threading.Thread(target=worker, daemon=True).start()
 
     def _sincronizar_miniaturas_auto(self, silencioso: bool = False):
-        # MINIATURAS UPGRADE: solo usa el listado oficial de GitHub
+        # MINIATURAS UPGRADE: usa el listado oficial de GitHub
         self._sincronizar_imagenes_listado(silencioso=silencioso)
 
     @staticmethod
-    def _necesita_imagen_oficial(plugin: dict) -> bool:
+    def _necesita_actualizar_imagen(plugin: dict, entrada: dict) -> bool:
+        """
+        Un plugin necesita descarga si:
+        - no tiene archivo de imagen oficial en disco, o
+        - la URL del listado cambió desde la última descarga.
+        """
         ruta = str(plugin.get("miniatura") or "")
-        return not (os.path.basename(ruta).startswith("oficial_") and os.path.isfile(ruta))
+        tiene_archivo = os.path.basename(ruta).startswith("oficial_") and os.path.isfile(ruta)
+        url_cambio = str(plugin.get("imagen_url") or "") != entrada["imagen"]
+        return (not tiene_archivo) or url_cambio
 
     def _sincronizar_imagenes_listado(self, silencioso: bool = False):
         if self._ocupado:
@@ -1510,7 +1522,7 @@ class RhamScanVstApp:
 
         def worker():
             descargadas = 0
-            pendientes_total = 0
+            total = 0
             try:
                 listado, msg_listado = sincronizar_listado_github(self.imagenes_local_path)
                 self.root.after(0, lambda m=msg_listado: self.var_estado.set(m))
@@ -1518,26 +1530,30 @@ class RhamScanVstApp:
                     return
 
                 entradas = preparar_entradas_listado(listado)
-                pendientes = [p for p in self.plugins if self._necesita_imagen_oficial(p)]
-                pendientes_total = len(pendientes)
 
-                for i, p in enumerate(pendientes, start=1):
+                # Revisa TODOS los plugins, no solo los que no tienen imagen
+                trabajo = []
+                for p in self.plugins:
                     ent = buscar_entrada_listado(p, entradas)
-                    if not ent:
-                        continue
+                    if ent and self._necesita_actualizar_imagen(p, ent):
+                        trabajo.append((p, ent))
+                total = len(trabajo)
+
+                for i, (p, ent) in enumerate(trabajo, start=1):
                     self.root.after(
                         0,
-                        lambda cur=i, tot=pendientes_total, nom=p.get("nombre", ""): self.var_estado.set(
+                        lambda cur=i, tot=total, nom=p.get("nombre", ""): self.var_estado.set(
                             f"Imagen oficial ({cur}/{tot}): {nom}"
                         ),
                     )
                     try:
-                        ruta = descargar_imagen_oficial(p, ent["imagen"], self.miniaturas_dir)
+                        ruta = descargar_imagen_oficial(p, ent["imagen"], self.miniaturas_dir, forzar=True)
                         if ruta:
                             p["miniatura"] = ruta
+                            p["imagen_url"] = ent["imagen"]
                             descargadas += 1
                     except Exception:
-                        continue  # queda pendiente para el siguiente intento
+                        continue  # conserva la URL anterior; se reintenta en el siguiente uso
                     if descargadas and descargadas % 10 == 0:
                         self.root.after(0, self._guardar_catalogo)
             except Exception as e:
@@ -1550,7 +1566,7 @@ class RhamScanVstApp:
                     if self.plugin_seleccionado:
                         self._mostrar_inspector(self.plugin_seleccionado)
                     self.var_estado.set(
-                        f"Imágenes oficiales: {descargadas} nueva(s) de {pendientes_total} pendiente(s)."
+                        f"Imágenes oficiales: {descargadas} actualizada(s) de {total} pendiente(s)."
                     )
 
                 self.root.after(0, finalizar)
