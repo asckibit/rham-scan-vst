@@ -60,6 +60,29 @@ CARPETAS_TECNICAS_IGNORAR = {
 }
 
 
+def limpiar_variables_proxy():
+    for clave in (
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "FTP_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "ftp_proxy",
+    ):
+        os.environ.pop(clave, None)
+
+
+def _sanitizar_url(url: str) -> str:
+    limpia = (url or "").strip()
+    m = re.match(r"^\[[^\]]+\]\((https?://[^)\s]+)\)$", limpia)
+    if m:
+        limpia = m.group(1)
+    limpia = limpia.strip("[]()\"' ")
+    return limpia
+
+
 def modelo_defecto_por_proveedor(proveedor: str) -> str:
     prov = (proveedor or "").strip().lower()
     if prov == "groq":
@@ -163,6 +186,7 @@ def _llamar_ia_texto(
     modelo: str,
     timeout: int = 25,
 ) -> str:
+    limpiar_variables_proxy()
     prov = (proveedor or "Gemini").strip().lower()
     api_key = (api_key or "").strip()
     modelo_limpio = (modelo or modelo_defecto_por_proveedor(prov)).removeprefix("models/").strip().strip("[]")
@@ -175,7 +199,7 @@ def _llamar_ia_texto(
     opener = build_opener(ProxyHandler({}))
 
     if prov == "groq":
-        url = "[https://api.groq.com/openai/v1/chat/completions](https://api.groq.com/openai/v1/chat/completions)"
+        url = _sanitizar_url("[https://api.groq.com/openai/v1/chat/completions](https://api.groq.com/openai/v1/chat/completions)")
         payload = {
             "model": modelo_limpio,
             "messages": [{"role": "user", "content": prompt}],
@@ -199,8 +223,7 @@ def _llamar_ia_texto(
         msg = (choices[0] or {}).get("message") or {}
         return str(msg.get("content") or "")
 
-    # Por defecto: Gemini
-    url = (
+    url = _sanitizar_url(
         f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
         f"{quote(modelo_limpio, safe='')}:generateContent?key={quote(api_key, safe='')}"
     )
@@ -244,7 +267,7 @@ def probar_conexion_ia(proveedor: str, api_key: str, modelo: str) -> tuple[bool,
     except URLError as e:
         return False, f"FALLA · Red: {e.reason}"
     except Exception as e:
-        return False, f"FALLA · {e}"
+        return False, f"FALLA · {type(e).__name__}: {e}"
 
 
 def describir_lote_ia(
@@ -298,9 +321,11 @@ def describir_lote_ia(
 
 
 def _http_get_json(url: str, timeout: int = 8) -> dict:
+    limpiar_variables_proxy()
+    url_limpia = _sanitizar_url(url)
     opener = build_opener(ProxyHandler({}))
     req = Request(
-        url,
+        url_limpia,
         headers={
             "User-Agent": f"{APP_TITULO}/1.5 ([https://github.com/rham-scan-vst](https://github.com/rham-scan-vst); open-catalog-lookup)",
             "Accept": "application/json",
@@ -360,8 +385,8 @@ def buscar_y_descargar_miniatura(plugin: dict, dest_dir: str) -> str:
             if ancho and alto and (ancho < 80 or alto < 40):
                 continue
             titulo = str(item.get("title") or "")
-            u = item.get("thumbnail") or item.get("url")
-            if isinstance(u, str) and u.startswith("http") and _es_candidato_relevante(f"{titulo} {u}", nombre):
+            u = _sanitizar_url(str(item.get("thumbnail") or item.get("url") or ""))
+            if u.startswith(("http://", "https://")) and _es_candidato_relevante(f"{titulo} {u}", nombre):
                 candidatos_url.append(u)
     except Exception:
         pass
@@ -388,19 +413,23 @@ def buscar_y_descargar_miniatura(plugin: dict, dest_dir: str) -> str:
                 pages = (info_data.get("query") or {}).get("pages") or {}
                 for page in pages.values():
                     for ii in page.get("imageinfo") or []:
-                        u = ii.get("thumburl") or ii.get("url")
-                        if isinstance(u, str) and u.startswith("http"):
+                        u = _sanitizar_url(str(ii.get("thumburl") or ii.get("url") or ""))
+                        if u.startswith(("http://", "https://")):
                             candidatos_url.append(u)
         except Exception:
             pass
 
+    limpiar_variables_proxy()
     opener = build_opener(ProxyHandler({}))
     for u in candidatos_url[:3]:
+        u_limpia = _sanitizar_url(u)
+        if not u_limpia.startswith(("http://", "https://")):
+            continue
         tmp_path = salida_png + ".tmp"
         try:
             time.sleep(0.4)
             req = Request(
-                u,
+                u_limpia,
                 headers={
                     "User-Agent": f"{APP_TITULO}/1.5 ([https://github.com/rham-scan-vst](https://github.com/rham-scan-vst))",
                     "Accept": "image/*",
@@ -1260,7 +1289,6 @@ class RhamScanVstApp:
             font=("Segoe UI", 13, "bold"),
         ).pack(anchor=tk.W, padx=18, pady=(12, 8))
 
-        # 1. Rutas de escaneo VST
         tk.Label(
             win,
             text="Rutas de escaneo VST:",
@@ -1322,7 +1350,6 @@ class RhamScanVstApp:
             command=quitar_ruta,
         ).pack(fill=tk.X)
 
-        # 2. Carpeta de caché local de miniaturas
         tk.Label(
             win,
             text="Carpeta de caché local de miniaturas:",
@@ -1361,7 +1388,6 @@ class RhamScanVstApp:
             command=examinar_mini,
         ).pack(side=tk.RIGHT)
 
-        # 3. DAW de referencia
         tk.Label(
             win,
             text="DAW de referencia (opcional, dejar en blanco para reporte neutral):",
@@ -1380,7 +1406,6 @@ class RhamScanVstApp:
             relief=tk.FLAT,
         ).pack(fill=tk.X, padx=18, pady=(4, 8), ipady=4)
 
-        # 4. Selector Gemini / Groq + API Key + Modelo + Botón TEST API
         frame_ia = tk.Frame(win, bg=COLOR_PANEL)
         frame_ia.pack(fill=tk.X, padx=18, pady=(2, 8))
 
@@ -1498,7 +1523,6 @@ class RhamScanVstApp:
         frame_ia.columnconfigure(1, weight=1)
         frame_ia.columnconfigure(2, weight=1)
 
-        # 5. Checkboxes de inicio
         var_scan_init = tk.BooleanVar(value=bool(self.config_data.get("escanear_al_iniciar", False)))
         tk.Checkbutton(
             win,
@@ -1527,7 +1551,6 @@ class RhamScanVstApp:
             font=("Segoe UI", 9),
         ).pack(anchor=tk.W, padx=18, pady=(0, 8))
 
-        # 6. Barra inferior de configuración: LIMPIAR HUÉRFANAS + GUARDAR
         footer = tk.Frame(win, bg=COLOR_PANEL)
         footer.pack(fill=tk.X, padx=18, pady=(4, 14))
 
@@ -1586,6 +1609,7 @@ class RhamScanVstApp:
 
 
 def main():
+    limpiar_variables_proxy()
     root = tk.Tk()
     app = RhamScanVstApp(root)
     root.mainloop()
