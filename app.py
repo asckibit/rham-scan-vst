@@ -13,10 +13,198 @@ from tkinter import filedialog, messagebox, ttk
 from urllib.parse import quote_plus
 from urllib.request import Request, urlopen
 
+try:
+    from PIL import Image, ImageDraw, ImageFont, ImageTk
+    PIL_DISPONIBLE = True
+except ImportError:
+    Image = None
+    ImageDraw = None
+    ImageFont = None
+    ImageTk = None
+    PIL_DISPONIBLE = False
+
+
+CATEGORIAS = ["SYNTH", "DYN", "EQ", "SAT", "SPACE", "MOD", "UTIL", "OTRO"]
+
+PALETA_CATEGORIAS = {
+    "SYNTH": "#FF7A2F",
+    "DYN": "#F59E0B",
+    "EQ": "#38BDF8",
+    "SAT": "#EF4444",
+    "SPACE": "#A855F7",
+    "MOD": "#10B981",
+    "UTIL": "#94A3B8",
+    "OTRO": "#64748B",
+}
+
+FABRICANTES_CONOCIDOS = {
+    "fabfilter": "FabFilter",
+    "valhalla": "Valhalla DSP",
+    "xfer": "Xfer Records",
+    "u-he": "u-he",
+    "uhe": "u-he",
+    "waves": "Waves",
+    "soundtoys": "Soundtoys",
+    "native instruments": "Native Instruments",
+    "arturia": "Arturia",
+    "izotope": "iZotope",
+    "slate digital": "Slate Digital",
+    "neural dsp": "Neural DSP",
+    "eventide": "Eventide",
+    "softube": "Softube",
+    "plugin alliance": "Plugin Alliance",
+    "brainworx": "Brainworx",
+    "kilohearts": "Kilohearts",
+    "cableguys": "Cableguys",
+    "tal": "TAL Software",
+    "vital": "Vital Audio",
+    "serum": "Xfer Records",
+    "diva": "u-he",
+    "zebra": "u-he",
+    "hive": "u-he",
+    "pro-q": "FabFilter",
+    "pro-r": "FabFilter",
+    "pro-c": "FabFilter",
+    "pro-l": "FabFilter",
+    "pro-ds": "FabFilter",
+    "saturn": "FabFilter",
+    "timeless": "FabFilter",
+    "volcano": "FabFilter",
+    "vintageverb": "Valhalla DSP",
+    "valhallaroom": "Valhalla DSP",
+    "valhalladelay": "Valhalla DSP",
+    "supermassive": "Valhalla DSP",
+    "decapitator": "Soundtoys",
+    "echoboy": "Soundtoys",
+    "crystallizer": "Soundtoys",
+    "little altarboy": "Soundtoys",
+    "radiay": "Soundtoys",
+    "cymatics": "Cymatics",
+    "output": "Output",
+    "spectrasonics": "Spectrasonics",
+    "omnisphere": "Spectrasonics",
+    "keyscape": "Spectrasonics",
+    "trilian": "Spectrasonics",
+    "antares": "Antares",
+    "cele monde": "Celemony",
+    "celemony": "Celemony",
+    "melodyne": "Celemony",
+    "tokyo dawn": "Tokyo Dawn Labs",
+    "tdr": "Tokyo Dawn Labs",
+    "air music": "AIR Music Tech",
+    "ik multimedia": "IK Multimedia",
+    "amplitube": "IK Multimedia",
+    "t-racks": "IK Multimedia",
+    "spitfire": "Spitfire Audio",
+    "labs": "Spitfire Audio",
+    "oversampled": "Overloud",
+    "overloud": "Overloud",
+    "korg": "KORG",
+    "roland": "Roland",
+    "steinberg": "Steinberg",
+    "spectralayers": "Steinberg",
+    "accentize": "Accentize",
+    "baby audio": "Baby Audio",
+    "black rooster": "Black Rooster Audio",
+    "boz digital": "Boz Digital Labs",
+    "cherry audio": "Cherry Audio",
+    "d16": "D16 Group",
+    "denise": "Denise Audio",
+    "digital brain": "Digital Brain Instruments",
+    "eventide": "Eventide",
+    "fender": "Fender",
+    "goodhertz": "Goodhertz",
+    "hornet": "HoRNet",
+    "izotope": "iZotope",
+    "jrr": "JRR",
+    "kush": "Kush Audio",
+    "lexicon": "Lexicon",
+    "liquidsonics": "LiquidSonics",
+    "mc dsp": "McDSP",
+    "mcdsp": "McDSP",
+    "melda": "MeldaProduction",
+    "meldaproduction": "MeldaProduction",
+    "minimal audio": "Minimal Audio",
+    "modartt": "Modartt",
+    "pianoteq": "Modartt",
+    "oeksound": "oeksound",
+    "soothe": "oeksound",
+    "spiff": "oeksound",
+    "origin effects": "Origin Effects",
+    "pasdf": "Pasdf",
+    "pitch innovation": "Pitch Innovations",
+    "polychrome": "Polychrome DSP",
+    "pspaudioware": "PSP Audioware",
+    "purafied": "Purafied Audio",
+    "refx": "reFX",
+    "nexus": "reFX",
+    "relab": "Relab Development",
+    "robe": "Rob Papen",
+    "rob papen": "Rob Papen",
+    "sample logic": "Sample Logic",
+    "sinuslabs": "Sinuslabs",
+    "sonic charge": "Sonic Charge",
+    "sonivox": "SONiVOX",
+    "soundiron": "Soundiron",
+    "steven slate": "Steven Slate Audio",
+    "sugar bytes": "Sugar Bytes",
+    "synchro arts": "Synchro Arts",
+    "tracktion": "Tracktion",
+    "united plugins": "United Plugins",
+    "unfiltered audio": "Unfiltered Audio",
+    "wavesfactory": "Wavesfactory",
+    "waproduction": "W.A. Production",
+    "xlnt": "XLNT",
+    "yuroun": "Yuroun",
+    "zplane": "zplane",
+}
+
+REGLAS_CATEGORIA = [
+    ("SYNTH", [
+        r"\bsynth\b", r"\bpoly\b", r"\banalog\b", r"\b303\b", r"\b808\b", r"\b909\b",
+        r"\bbass\b", r"\blead\b", r"\bpad\b", r"\bpluck\b", r"\bwavetable\b", r"\bfm\b",
+        r"\bserum\b", r"\bvital\b", r"\bdiva\b", r"\bhive\b", r"\bzebra\b", r"\bomnisphere\b",
+        r"\bpigments\b", r"\bmonobass\b", r"\bsampler\b", r"\bkeys\b", r"\bpiano\b",
+        r"\borgan\b", r"\bdrum\b", r"\bbeat\b", r"\bsine player\b",
+    ]),
+    ("DYN", [
+        r"\bcomp\b", r"\bcompressor\b", r"\blimiter\b", r"\bgate\b", r"\bexpand\b",
+        r"\btransient\b", r"\bshaper\b", r"\bclip\b", r"\bclipper\b", r"\bmaximizer\b",
+        r"\bpro-c\b", r"\bpro-l\b", r"\bpro-ds\b", r"\bssl\b", r"\b1176\b", r"\bla-?2a\b",
+        r"\bbus\b", r"\bdynamic\b", r"\blevel\b", r"\bduck\b",
+    ]),
+    ("EQ", [
+        r"\beq\b", r"\bequalizer\b", r"\bfilter\b", r"\bnotch\b", r"\bshelf\b",
+        r"\bband\b", r"\bpro-q\b", r"\bvolcano\b", r"\bpolyfreq\b", r"\bdynamic eq\b",
+        r"\btilt\b", r"\b resonance\b", r"\bresonance\b",
+    ]),
+    ("SAT", [
+        r"\bsat\b", r"\bsaturat\b", r"\bdistort\b", r"\bdistorsion\b", r"\bdrive\b",
+        r"\boverdrive\b", r"\bfuzz\b", r"\bcrunch\b", r"\btape\b", r"\btube\b",
+        r"\bbitcrush\b", r"\bcrush\b", r"\bdecapitator\b", r"\bsaturn\b", r"\bwarm\b",
+        r"\bclip\b", r"\bheat\b",
+    ]),
+    ("SPACE", [
+        r"\breverb\b", r"\bdelay\b", r"\becho\b", r"\bspace\b", r"\broom\b", r"\bhall\b",
+        r"\bplate\b", r"\bspring\b", r"\bshimmer\b", r"\bvalhalla\b", r"\bpro-r\b",
+        r"\btimeless\b", r"\bechoboy\b", r"\bcrystallizer\b", r"\bambience\b",
+    ]),
+    ("MOD", [
+        r"\bchorus\b", r"\bflanger\b", r"\bphaser\b", r"\bphase\b", r"\btremolo\b",
+        r"\bvibrato\b", r"\b rotary\b", r"\brotary\b", r"\bensemble\b", r"\bmod\b",
+        r"\bmodulation\b", r"\bwobble\b", r"\bpan\b", r"\bautopan\b", r"\bstereo\b",
+        r"\bwidener\b", r"\bvocoder\b", r"\bformant\b",
+    ]),
+    ("UTIL", [
+        r"\butil\b", r"\butility\b", r"\btuner\b", r"\bmeter\b", r"\banalyzer\b",
+        r"\bgain\b", r"\btrim\b", r"\bmono\b", r"\bphase align\b", r"\bspectrum\b",
+        r"\bscope\b", r"\bcheck\b", r"\bmanager\b",
+    ]),
+]
+
 
 def habilitar_dpi_windows() -> None:
-    """Mejora la nitidez y escalado en monitores de Windows."""
-    if sys.platform.startswith("win"):
+    if platform.system().lower() == "windows":
         try:
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except Exception:
@@ -27,1108 +215,1442 @@ def habilitar_dpi_windows() -> None:
 
 
 def obtener_directorio_base() -> str:
-    """Devuelve la carpeta donde reside el .exe portable o el script .py."""
     if getattr(sys, "frozen", False):
         return os.path.dirname(os.path.abspath(sys.executable))
     return os.path.dirname(os.path.abspath(__file__))
 
 
-BASE_DIR = obtener_directorio_base()
-DATOS_DIR = os.path.join(BASE_DIR, "datos")
-MINIATURAS_DIR = os.path.join(DATOS_DIR, "miniaturas")
-CATALOGO_JSON = os.path.join(DATOS_DIR, "catalogo.json")
+def detectar_fabricante(nombre: str, ruta: str) -> str:
+    texto_completo = f"{nombre} {ruta}".lower().replace("_", " ").replace("-", " ")
+    partes_ruta = [p.strip() for p in re.split(r"[\\/]+", ruta) if p.strip()]
+    carpetas_ignorar = {
+        "c:", "d:", "e:", "program files", "program files (x86)", "common files",
+        "vst3", "vstplugins", "steinberg", "audio", "plugins", "64bit", "32bit",
+        "x64", "x86", "win64", "win32", "resources", "contents", "macos",
+    }
 
-CATEGORIAS = [
-    ("TODO", "TODO"),
-    ("SYNTH", "SINTETIZADORES E INSTRUMENTOS"),
-    ("DYN", "COMPRESORES Y DINÁMICA"),
-    ("EQ", "ECUALIZADORES (EQ)"),
-    ("SAT", "SATURADORES Y DISTORSIÓN"),
-    ("SPACE", "DELAY Y REVERB"),
-    ("MOD", "MODULACIÓN Y FX"),
-    ("UTIL", "UTILIDADES Y ANÁLISIS"),
-    ("OTRO", "OTRO"),
-]
+    for clave, fabricante in FABRICANTES_CONOCIDOS.items():
+        if re.search(r"(?<![a-z0-9])" + re.escape(clave) + r"(?![a-z0-9])", texto_completo):
+            return fabricante
 
-RUTAS_POR_DEFECTO = [
-    r"C:\Program Files\Common Files\VST3",
-    r"C:\Program Files\VstPlugins",
-    r"C:\Program Files\Steinberg\VstPlugins",
-]
+    for parte in partes_ruta[:-1]:
+        limpia = parte.lower().strip()
+        if limpia in carpetas_ignorar or re.match(r"^[a-z]:$", limpia):
+            continue
+        if len(parte) >= 3 and not parte.lower().startswith(nombre.lower()[:6]):
+            return parte
 
-PALETA = {
-    "chasis": "#C45714",
-    "chasis_oscuro": "#8F3B0B",
-    "fondo": "#141619",
-    "panel": "#1B1E23",
-    "panel_borde": "#2B303A",
-    "cian": "#00E5FF",
-    "ambar": "#FF9E1B",
-    "texto": "#F2F4F7",
-    "texto_tenue": "#9AA3B2",
-}
-
-
-def clasificar_categoria_automatica(nombre: str, ruta: str) -> str:
-    texto = f"{nombre} {ruta}".lower()
-    reglas = [
-        ("SYNTH", r"\b(synth|serum|vital|diva|kontakt|piano|keys|bass|drum|sampler|arp|pad|lead|wavetable|moog|prophet|jupiter|omnisphere)\b"),
-        ("DYN", r"\b(comp|compressor|limiter|limit|gate|deesser|de-esser|transient|leveler|maximizer|dynamics|bus comp|la-2a|1176|ott)\b"),
-        ("EQ", r"\b(eq|equalizer|eq8|pro-q|pultec|maag|kirchhoff|notch|dynamic eq|peq)\b"),
-        ("SAT", r"\b(sat|saturat|distort|drive|overdrive|fuzz|tape|tube|clip|clipper|crush|bit|decapitator|radiator|thermionic)\b"),
-        ("SPACE", r"\b(reverb|verb|delay|echo|space|hall|plate|spring|chamber|valhalla|echoboy|pro-r)\b"),
-        ("MOD", r"\b(chorus|flanger|phaser|phase|tremolo|vibrato|rotary|pitch|shifter|filter|microshift|shaperbox)\b"),
-        ("UTIL", r"\b(meter|lufs|analyzer|analyser|tuner|gain|utility|span|youlean|scope|phase meter|loudness)\b"),
-    ]
-    for clave, patron in reglas:
-        if re.search(patron, texto):
-            return clave
-    return "OTRO"
-
-
-def inferir_fabricante(nombre: str, ruta: str) -> str:
-    partes = os.path.normpath(ruta).split(os.sep)
-    fabricantes_conocidos = [
-        "FabFilter", "Soundtoys", "Waves", "Native Instruments", "u-he",
-        "Xfer", "Valhalla DSP", "Arturia", "iZotope", "Brainworx",
-        "Plugin Alliance", "Slate Digital", "Cableguys", "Voxengo", "Youlean",
-    ]
-    for fab in fabricantes_conocidos:
-        if fab.lower() in f"{nombre} {ruta}".lower():
-            return fab
-    for parte in partes:
-        if parte.lower() not in (
-            "c:", "program files", "program files (x86)", "common files",
-            "vst3", "vstplugins", "steinberg", nombre.lower(),
-        ):
-            if "." not in parte and len(parte) > 2:
-                return parte
     return "Desconocido"
 
 
-def detectar_arquitectura_pe(ruta_archivo: str) -> str:
-    """Lee la cabecera PE de un archivo .dll o .vst3 si es archivo regular para detectar 64-bit o 32-bit."""
-    if not os.path.isfile(ruta_archivo):
-        return "64-bit"
+def detectar_categoria(nombre: str, fabricante: str, ruta: str) -> str:
+    texto = f"{nombre} {fabricante} {ruta}".lower().replace("_", " ")
+    for categoria, patrones in REGLAS_CATEGORIA:
+        for patron in patrones:
+            if re.search(patron, texto):
+                return categoria
+    return "OTRO"
+
+
+def tiene_conexion_red(timeout: float = 2.5) -> bool:
     try:
-        with open(ruta_archivo, "rb") as f:
-            if f.read(2) != b"MZ":
-                return "64-bit"
-            f.seek(0x3C)
-            pe_offset = int.from_bytes(f.read(4), "little")
-            f.seek(pe_offset)
-            if f.read(4) != b"PE\x00\x00":
-                return "64-bit"
-            f.seek(pe_offset + 24)
-            magic = int.from_bytes(f.read(2), "little")
-            if magic == 0x20B:
-                return "64-bit"
-            if magic == 0x10B:
-                return "32-bit"
+        with socket.create_connection(("1.1.1.1", 53), timeout=timeout):
+            return True
     except OSError:
-        pass
-    return "64-bit"
-
-
-def id_miniatura(plugin: dict) -> str:
-    base = f"{plugin.get('nombre', '')}_{plugin.get('fabricante', '')}_{plugin.get('formato', '')}"
-    digest = hashlib.md5(base.lower().encode("utf-8")).hexdigest()[:12]
-    limpio = re.sub(r"[^A-Za-z0-9_-]+", "_", plugin.get("nombre", "plugin")).strip("_")[:28]
-    return f"{limpio}_{digest}.png"
-
-
-class RhamScanVstApp:
-    def __init__(self, root: tk.Tk):
-        self.root = root
-        self.root.title("RHAM SCAN VST v1.0")
-        self.root.geometry("1220x780")
-        self.root.minsize(980, 620)
-        self.root.resizable(True, True)
-        self.root.configure(bg=PALETA["chasis"])
-
-        self.plugins: list[dict] = []
-        self.rutas_escaneo: list[str] = list(RUTAS_POR_DEFECTO)
-        self.carpeta_vst: str = self._carpeta_inicial()
-        self.carpeta_cache: str = MINIATURAS_DIR
-        self.daw_referencia: str = ""
-        self.escanear_al_inicio: bool = False
-        self.sincronizar_al_inicio: bool = False
-
-        self.bypass_red: bool = False
-        self.solo_local: bool = False
-        self.categoria_activa: str = "TODO"
-
-        self._cargar_catalogo()
-        os.makedirs(self.carpeta_cache, exist_ok=True)
-        for p in self.plugins:
-            p["miniatura_ok"] = self._miniatura_existe(p)
-
-        self._construir_ui()
-        self.root.bind("<Control-k>", lambda _e: self.entrada_busqueda.focus_set())
-        self.root.bind("<Control-K>", lambda _e: self.entrada_busqueda.focus_set())
-        self._refrescar_vista()
-
-        if self.escanear_al_inicio:
-            self.root.after(150, self.escanear_plugins)
-        elif self.sincronizar_al_inicio:
-            self.root.after(200, self.sincronizar_miniaturas_async)
-
-    def _carpeta_inicial(self) -> str:
-        for ruta in RUTAS_POR_DEFECTO:
-            if os.path.isdir(ruta):
-                return ruta
-        return RUTAS_POR_DEFECTO[0]
-
-    def _cargar_catalogo(self) -> None:
-        if os.path.isfile(CATALOGO_JSON):
-            try:
-                with open(CATALOGO_JSON, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                self.carpeta_vst = data.get("carpeta_vst") or self.carpeta_vst
-                rutas_guardadas = data.get("rutas_escaneo")
-                if isinstance(rutas_guardadas, list) and rutas_guardadas:
-                    self.rutas_escaneo = [str(r) for r in rutas_guardadas if str(r).strip()]
-                cache_guardada = data.get("carpeta_cache")
-                if isinstance(cache_guardada, str) and cache_guardada.strip():
-                    self.carpeta_cache = cache_guardada.strip()
-                self.daw_referencia = str(data.get("daw_referencia", ""))
-                self.escanear_al_inicio = bool(data.get("escanear_al_inicio", False))
-                self.sincronizar_al_inicio = bool(data.get("sincronizar_al_inicio", False))
-                self.bypass_red = bool(data.get("bypass_red", False))
-                self.solo_local = bool(data.get("solo_local", False))
-                self.plugins = data.get("plugins", [])
-            except (OSError, json.JSONDecodeError):
-                self.plugins = []
-
-    def _guardar_catalogo(self) -> None:
-        os.makedirs(DATOS_DIR, exist_ok=True)
-        os.makedirs(self.carpeta_cache, exist_ok=True)
-        payload = {
-            "version": "1.0",
-            "carpeta_vst": self.carpeta_vst,
-            "rutas_escaneo": self.rutas_escaneo,
-            "carpeta_cache": self.carpeta_cache,
-            "daw_referencia": self.daw_referencia,
-            "escanear_al_inicio": self.escanear_al_inicio,
-            "sincronizar_al_inicio": self.sincronizar_al_inicio,
-            "bypass_red": self.bypass_red,
-            "solo_local": self.solo_local,
-            "plugins": self.plugins,
-        }
-        with open(CATALOGO_JSON, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2, ensure_ascii=False)
-
-    def _miniatura_existe(self, plugin: dict) -> bool:
-        ruta_img = os.path.join(self.carpeta_cache, id_miniatura(plugin))
-        return os.path.isfile(ruta_img) and os.path.getsize(ruta_img) > 0
-
-    def _tiene_conexion(self) -> bool:
-        if self.bypass_red or self.solo_local:
-            return False
         try:
-            with socket.create_connection(("8.8.8.8", 53), timeout=1.5):
+            with socket.create_connection(("8.8.8.8", 53), timeout=timeout):
                 return True
         except OSError:
             return False
 
-    def _construir_ui(self) -> None:
-        # Barra superior estilo hardware
-        barra_top = tk.Frame(self.root, bg=PALETA["chasis"], padx=10, pady=8)
-        barra_top.pack(fill="x")
 
-        tk.Label(
-            barra_top,
-            text="RHAM  SCAN VST v1.0",
-            bg=PALETA["fondo"],
-            fg=PALETA["cian"],
-            font=("Consolas", 13, "bold"),
-            padx=12,
-            pady=6,
-        ).pack(side="left", padx=(0, 10))
+def limpiar_nombre_archivo(texto: str) -> str:
+    base = re.sub(r"[^a-zA-Z0-9_-]+", "_", texto.strip()).strip("_")
+    return (base[:48] or "plugin")
+
+
+def obtener_ruta_miniatura(plugin: dict, dir_miniaturas: str) -> str:
+    clave = f"{plugin.get('nombre', '')}|{plugin.get('formato', '')}|{plugin.get('ruta', '')}"
+    digest = hashlib.md5(clave.encode("utf-8", errors="ignore")).hexdigest()[:10]
+    nombre_limpio = limpiar_nombre_archivo(plugin.get("nombre", "plugin"))
+    return os.path.join(dir_miniaturas, f"{nombre_limpio}_{digest}.png")
+
+
+def crear_miniatura_local_respaldo(plugin: dict, destino_png: str) -> bool:
+    if not PIL_DISPONIBLE or Image is None or ImageDraw is None:
+        return False
+    try:
+        os.makedirs(os.path.dirname(destino_png), exist_ok=True)
+        ancho, alto = 320, 180
+        cat = plugin.get("categoria", "OTRO")
+        acento = PALETA_CATEGORIAS.get(cat, "#FF7A2F")
+        nombre = (plugin.get("nombre") or "PLUGIN VST")[:28]
+        fabricante = (plugin.get("fabricante") or "Desconocido")[:26]
+        formato = f"{plugin.get('formato', 'VST')} · {plugin.get('arquitectura', '64-bit')}"
+
+        img = Image.new("RGB", (ancho, alto), "#14171C")
+        draw = ImageDraw.Draw(img)
+
+        draw.rectangle([0, 0, ancho - 1, alto - 1], outline="#2A303B", width=2)
+        draw.rectangle([0, 0, ancho, 6], fill=acento)
+        draw.rectangle([16, 18, 96, 42], fill="#222730", outline=acento, width=1)
+
+        fuente_badge = ImageFont.load_default()
+        fuente_titulo = ImageFont.load_default()
+        fuente_sub = ImageFont.load_default()
+
+        draw.text((26, 24), cat, fill=acento, font=fuente_badge)
+        draw.text((16, 62), nombre, fill="#F3F5F8", font=fuente_titulo)
+        draw.text((16, 92), f"Fab: {fabricante}", fill="#A8B2C2", font=fuente_sub)
+        draw.text((16, 116), formato, fill="#6EE7F9", font=fuente_sub)
+        draw.text((16, 150), "RHAM SCAN VST · MINIATURA LOCAL", fill="#717B8C", font=fuente_sub)
+
+        img.save(destino_png, format="PNG")
+        return os.path.isfile(destino_png) and os.path.getsize(destino_png) > 0
+    except Exception:
+        return False
+
+
+def descargar_y_validar_imagen_url(url: str, destino_png: str, timeout: float = 6.0) -> bool:
+    if not url or not url.startswith(("http://", "https://")):
+        return False
+    try:
+        req = Request(
+            url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/124.0.0.0 Safari/537.36"
+                ),
+                "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            },
+        )
+        with urlopen(req, timeout=timeout) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if "image" not in ctype and not url.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+                return False
+            data = resp.read(3_500_000)
+            if not data or len(data) < 256:
+                return False
+
+        if PIL_DISPONIBLE and Image is not None:
+            from io import BytesIO
+            os.makedirs(os.path.dirname(destino_png), exist_ok=True)
+            with Image.open(BytesIO(data)) as im:
+                if im.width < 48 or im.height < 32:
+                    return False
+                convertida = im.convert("RGB")
+                convertida.thumbnail((480, 320))
+                convertida.save(destino_png, format="PNG")
+            return os.path.isfile(destino_png) and os.path.getsize(destino_png) > 0
+
+        os.makedirs(os.path.dirname(destino_png), exist_ok=True)
+        with open(destino_png, "wb") as f:
+            f.write(data)
+        return os.path.isfile(destino_png) and os.path.getsize(destino_png) > 0
+    except Exception:
+        return False
+
+
+def buscar_urls_imagen_duckduckgo(consulta: str, timeout: float = 6.0) -> list[str]:
+    urls_encontradas: list[str] = []
+    try:
+        q = quote_plus(consulta)
+        url = f"https://html.duckduckgo.com/html/?q={q}"
+        req = Request(
+            url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/124.0.0.0 Safari/537.36"
+                ),
+                "Accept-Language": "en-US,en;q=0.9,es;q=0.8",
+            },
+        )
+        with urlopen(req, timeout=timeout) as resp:
+            html = resp.read(600_000).decode("utf-8", errors="ignore")
+
+        for match in re.findall(r"https?://[^\s\"'<>\\)]+\.(?:png|jpg|jpeg|webp)", html, flags=re.IGNORECASE):
+            limpia = match.replace("&amp;", "&")
+            if "duckduckgo.com" not in limpia.lower() and limpia not in urls_encontradas:
+                urls_encontradas.append(limpia)
+                if len(urls_encontradas) >= 4:
+                    break
+    except Exception:
+        pass
+    return urls_encontradas
+
+
+def obtener_miniatura_plugin(plugin: dict, dir_miniaturas: str, permitir_red: bool) -> tuple[str, bool]:
+    destino = obtener_ruta_miniatura(plugin, dir_miniaturas)
+    if os.path.isfile(destino) and os.path.getsize(destino) > 0:
+        return destino, True
+
+    if permitir_red:
+        nombre = plugin.get("nombre", "").strip()
+        fabricante = plugin.get("fabricante", "").strip()
+        consultas = []
+        if fabricante and fabricante.lower() != "desconocido":
+            consultas.append(f"{nombre} {fabricante} vst plugin")
+        consultas.append(f"{nombre} vst plugin interface")
+
+        for consulta in consultas:
+            for url_img in buscar_urls_imagen_duckduckgo(consulta):
+                if descargar_y_validar_imagen_url(url_img, destino):
+                    return destino, True
+
+    if crear_miniatura_local_respaldo(plugin, destino):
+        return destino, True
+
+    return "", False
+
+
+def detectar_arquitectura_pe(ruta_archivo: str) -> str:
+    try:
+        with open(ruta_archivo, "rb") as f:
+            mz = f.read(2)
+            if mz != b"MZ":
+                return "64-bit"
+            f.seek(0x3C)
+            pe_offset_bytes = f.read(4)
+            if len(pe_offset_bytes) < 4:
+                return "64-bit"
+            pe_offset = int.from_bytes(pe_offset_bytes, "little")
+            f.seek(pe_offset)
+            sig = f.read(4)
+            if sig != b"PE\x00\x00":
+                return "64-bit"
+            machine_bytes = f.read(2)
+            if len(machine_bytes) < 2:
+                return "64-bit"
+            machine = int.from_bytes(machine_bytes, "little")
+            if machine == 0x8664:
+                return "64-bit"
+            if machine == 0x014C:
+                return "32-bit"
+    except Exception:
+        pass
+    return "64-bit"
+
+
+def escanear_rutas_vst(rutas: list[str]) -> list[dict]:
+    encontrados: list[dict] = []
+    vistos: set[str] = set()
+
+    for ruta_raiz in rutas:
+        if not ruta_raiz or not os.path.isdir(ruta_raiz):
+            continue
+        for raiz, dirs, archivos in os.walk(ruta_raiz):
+            for nombre_dir in list(dirs):
+                if nombre_dir.lower().endswith(".vst3"):
+                    ruta_completa = os.path.join(raiz, nombre_dir)
+                    clave = os.path.normcase(os.path.abspath(ruta_completa))
+                    if clave in vistos:
+                        continue
+                    vistos.add(clave)
+                    nombre_plugin = nombre_dir[:-5]
+                    fabricante = detectar_fabricante(nombre_plugin, ruta_completa)
+                    categoria = detectar_categoria(nombre_plugin, fabricante, ruta_completa)
+                    encontrados.append({
+                        "nombre": nombre_plugin,
+                        "fabricante": fabricante,
+                        "categoria": categoria,
+                        "formato": "VST3",
+                        "arquitectura": "64-bit",
+                        "ruta": ruta_completa,
+                        "favorito": False,
+                        "miniatura": "",
+                    })
+                    dirs.remove(nombre_dir)
+
+            for archivo in archivos:
+                if archivo.lower().endswith(".dll"):
+                    ruta_completa = os.path.join(raiz, archivo)
+                    clave = os.path.normcase(os.path.abspath(ruta_completa))
+                    if clave in vistos:
+                        continue
+                    vistos.add(clave)
+                    nombre_plugin = archivo[:-4]
+                    fabricante = detectar_fabricante(nombre_plugin, ruta_completa)
+                    categoria = detectar_categoria(nombre_plugin, fabricante, ruta_completa)
+                    arq = detectar_arquitectura_pe(ruta_completa)
+                    encontrados.append({
+                        "nombre": nombre_plugin,
+                        "fabricante": fabricante,
+                        "categoria": categoria,
+                        "formato": "VST2",
+                        "arquitectura": arq,
+                        "ruta": ruta_completa,
+                        "favorito": False,
+                        "miniatura": "",
+                    })
+
+    return encontrados
+
+
+class RhamScanVstApp:
+    COL_ORDENABLES = ("nombre", "fabricante", "categoria")
+
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        self.root.title("RHAM SCAN VST v1.1")
+        self.root.geometry("1220x740")
+        self.root.minsize(960, 600)
+        self.root.configure(bg="#111317")
+
+        self.base_dir = obtener_directorio_base()
+        self.datos_dir = os.path.join(self.base_dir, "datos")
+        self.miniaturas_dir = os.path.join(self.datos_dir, "miniaturas")
+        self.catalogo_path = os.path.join(self.datos_dir, "catalogo.json")
+        os.makedirs(self.miniaturas_dir, exist_ok=True)
+
+        self.plugins: list[dict] = []
+        self.plugins_filtrados: list[dict] = []
+        self.rutas_vst: list[str] = [
+            r"C:\Program Files\Common Files\VST3",
+            r"C:\Program Files\Steinberg\VstPlugins",
+            r"C:\Program Files\VstPlugins",
+        ]
+        self.modo_cache = "AUTO-CACHE"
+        self.bypass_red = False
+        self.online = False
+        self.ocupado = False
+        self.cancelar_tarea = False
+        self._foto_preview = None
+
+        self.columna_orden = "fabricante"
+        self.orden_descendente = False
 
         self.var_busqueda = tk.StringVar()
-        self.var_busqueda.trace_add("write", lambda *_: self._refrescar_vista())
+        self.var_categoria = tk.StringVar(value="TODO")
+        self.var_formato = tk.StringVar(value="TODO")
+        self.var_arquitectura = tk.StringVar(value="TODO")
+        self.var_fabricante = tk.StringVar(value="TODO")
+        self.var_solo_favoritos = tk.BooleanVar(value=False)
+        self.var_ruta_actual = tk.StringVar(value=self.rutas_vst[0])
+
+        self._configurar_estilos()
+        self._construir_interfaz()
+        self._enlazar_eventos()
+        self._cargar_catalogo_inicial()
+        self._verificar_red_en_segundo_plano()
+
+    def _configurar_estilos(self) -> None:
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+
+        style.configure(
+            "Rham.Treeview",
+            background="#16191F",
+            foreground="#E6EAF0",
+            fieldbackground="#16191F",
+            bordercolor="#262B35",
+            rowheight=28,
+            font=("Segoe UI", 9),
+        )
+        style.map(
+            "Rham.Treeview",
+            background=[("selected", "#3B1E10")],
+            foreground=[("selected", "#FFB37A")],
+        )
+        style.configure(
+            "Rham.Treeview.Heading",
+            background="#20252E",
+            foreground="#F4F6F9",
+            bordercolor="#2D3442",
+            relief="flat",
+            font=("Segoe UI", 9, "bold"),
+            padding=(6, 6),
+        )
+        style.map(
+            "Rham.Treeview.Heading",
+            background=[("active", "#2C3340")],
+            foreground=[("active", "#5CE1E6")],
+        )
+        style.configure(
+            "Rham.TCombobox",
+            fieldbackground="#1B1F27",
+            background="#252A34",
+            foreground="#F0F3F8",
+            arrowcolor="#FF7A2F",
+            bordercolor="#2E3542",
+        )
+        style.map(
+            "Rham.TCombobox",
+            fieldbackground=[("readonly", "#1B1F27")],
+            foreground=[("readonly", "#F0F3F8")],
+        )
+
+    def _construir_interfaz(self) -> None:
+        self.root.columnconfigure(0, weight=1)
+        self.root.rowconfigure(1, weight=1)
+
+        # Marco superior cobre metálico
+        top_outer = tk.Frame(self.root, bg="#C85A17", padx=2, pady=2)
+        top_outer.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 4))
+        top_outer.columnconfigure(1, weight=1)
+
+        top_bar = tk.Frame(top_outer, bg="#171A20", padx=10, pady=8)
+        top_bar.grid(row=0, column=0, sticky="ew")
+        top_bar.columnconfigure(1, weight=1)
+
+        brand_box = tk.Frame(top_bar, bg="#2A160B", highlightbackground="#E06D22", highlightthickness=1, padx=10, pady=5)
+        brand_box.grid(row=0, column=0, padx=(0, 10))
+        tk.Label(
+            brand_box,
+            text="RHAM  SCAN  VST  v1.1",
+            bg="#2A160B",
+            fg="#FF9E5E",
+            font=("Segoe UI", 11, "bold"),
+        ).pack()
+
+        search_frame = tk.Frame(top_bar, bg="#101318", highlightbackground="#2D3442", highlightthickness=1)
+        search_frame.grid(row=0, column=1, sticky="ew", padx=(0, 8))
+        search_frame.columnconfigure(1, weight=1)
+
+        tk.Label(search_frame, text="🔍", bg="#101318", fg="#FF8A3D", font=("Segoe UI", 10)).grid(
+            row=0, column=0, padx=(8, 4), pady=5
+        )
         self.entrada_busqueda = tk.Entry(
-            barra_top,
+            search_frame,
             textvariable=self.var_busqueda,
-            bg=PALETA["fondo"],
-            fg=PALETA["texto"],
-            insertbackground=PALETA["cian"],
+            bg="#101318",
+            fg="#F2F5F9",
+            insertbackground="#5CE1E6",
             relief="flat",
             font=("Segoe UI", 10),
         )
-        self.entrada_busqueda.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+        self.entrada_busqueda.grid(row=0, column=1, sticky="ew", padx=(0, 8), pady=5)
 
-        tk.Label(
-            barra_top,
+        self.lbl_shortcut = tk.Label(
+            search_frame,
             text="Ctrl K",
-            bg=PALETA["panel"],
-            fg=PALETA["texto_tenue"],
-            font=("Consolas", 9),
-            padx=8,
-            pady=5,
-        ).pack(side="left", padx=(0, 10))
+            bg="#1E232C",
+            fg="#9AA5B8",
+            font=("Segoe UI", 8, "bold"),
+            padx=6,
+            pady=2,
+        )
+        self.lbl_shortcut.grid(row=0, column=2, padx=(0, 6))
+
+        indicators_frame = tk.Frame(top_bar, bg="#171A20")
+        indicators_frame.grid(row=0, column=2)
 
         self.lbl_estado_red = tk.Label(
-            barra_top,
-            text="● ONLINE",
-            bg=PALETA["fondo"],
-            fg=PALETA["cian"],
-            font=("Consolas", 10, "bold"),
+            indicators_frame,
+            text="● VERIFICANDO",
+            bg="#10252A",
+            fg="#5CE1E6",
+            font=("Segoe UI", 8, "bold"),
             padx=10,
-            pady=6,
+            pady=7,
         )
-        self.lbl_estado_red.pack(side="left", padx=(0, 8))
+        self.lbl_estado_red.pack(side="left", padx=(0, 6))
 
-        self.lbl_cache = tk.Label(
-            barra_top,
+        self.lbl_contador_cache = tk.Label(
+            indicators_frame,
             text="0 / 0 CACHÉ",
-            bg=PALETA["fondo"],
-            fg=PALETA["ambar"],
-            font=("Consolas", 10, "bold"),
+            bg="#2A1E0A",
+            fg="#FBBF24",
+            font=("Segoe UI", 8, "bold"),
+            padx=10,
+            pady=7,
+        )
+        self.lbl_contador_cache.pack(side="left", padx=(0, 6))
+
+        self.btn_config = tk.Button(
+            indicators_frame,
+            text="⚙ CONFIG",
+            bg="#262B35",
+            fg="#F3F5F8",
+            activebackground="#343B48",
+            activeforeground="#FFFFFF",
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
             padx=10,
             pady=6,
+            cursor="hand2",
+            command=self._abrir_config_rutas,
         )
-        self.lbl_cache.pack(side="left", padx=(0, 8))
+        self.btn_config.pack(side="left", padx=(0, 6))
 
-        tk.Button(
-            barra_top,
-            text="⚙ CONFIG",
-            command=self.abrir_config,
-            bg=PALETA["panel"],
-            fg=PALETA["texto"],
-            activebackground=PALETA["chasis_oscuro"],
-            activeforeground=PALETA["cian"],
-            relief="flat",
-            font=("Consolas", 10, "bold"),
-            padx=10,
-            pady=5,
-            cursor="hand2",
-        ).pack(side="left", padx=(0, 8))
-
-        tk.Button(
-            barra_top,
+        self.btn_exportar = tk.Button(
+            indicators_frame,
             text="EXPORTAR .TXT",
-            command=self.exportar_txt,
-            bg=PALETA["chasis_oscuro"],
-            fg=PALETA["texto"],
-            activebackground=PALETA["cian"],
-            activeforeground=PALETA["fondo"],
+            bg="#9A3F0C",
+            fg="#FFF7F2",
+            activebackground="#B84D10",
+            activeforeground="#FFFFFF",
             relief="flat",
-            font=("Consolas", 10, "bold"),
+            font=("Segoe UI", 8, "bold"),
             padx=12,
-            pady=5,
+            pady=6,
             cursor="hand2",
-        ).pack(side="right")
+            command=self._exportar_txt,
+        )
+        self.btn_exportar.pack(side="left")
 
-        # Cuerpo central: sidebar izquierda + catálogo oscuro
-        cuerpo = tk.Frame(self.root, bg=PALETA["chasis"], padx=10, pady=2)
-        cuerpo.pack(fill="both", expand=True)
+        # Cuerpo principal
+        body = tk.Frame(self.root, bg="#111317")
+        body.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
+        body.columnconfigure(1, weight=1)
+        body.rowconfigure(0, weight=1)
 
-        sidebar = tk.Frame(cuerpo, bg=PALETA["fondo"], width=230, padx=10, pady=10)
-        sidebar.pack(side="left", fill="y", padx=(0, 10))
-        sidebar.pack_propagate(False)
+        # Panel izquierdo: Categorías y filtros
+        left_panel = tk.Frame(body, bg="#15181E", highlightbackground="#262B35", highlightthickness=1, width=215, padx=10, pady=10)
+        left_panel.grid(row=0, column=0, sticky="ns", padx=(0, 8))
+        left_panel.grid_propagate(False)
 
         tk.Label(
-            sidebar,
+            left_panel,
             text="CATEGORÍAS",
-            bg=PALETA["fondo"],
-            fg=PALETA["cian"],
-            font=("Consolas", 10, "bold"),
+            bg="#15181E",
+            fg="#FF8A3D",
+            font=("Segoe UI", 9, "bold"),
             anchor="w",
         ).pack(fill="x", pady=(0, 6))
 
-        self.botones_cat: dict[str, tk.Button] = {}
-        for clave, _etiqueta in CATEGORIAS:
+        self.botones_categoria: dict[str, tk.Button] = {}
+        for cat in ["TODO"] + CATEGORIAS:
             btn = tk.Button(
-                sidebar,
-                text=clave,
-                anchor="w",
-                command=lambda c=clave: self._seleccionar_categoria(c),
-                bg=PALETA["panel"],
-                fg=PALETA["texto"],
-                activebackground=PALETA["chasis_oscuro"],
-                activeforeground=PALETA["cian"],
+                left_panel,
+                text=f"{cat} (0)",
+                bg="#1C2028",
+                fg="#D7DDE8",
+                activebackground="#2B313D",
+                activeforeground="#FFFFFF",
                 relief="flat",
-                font=("Consolas", 9, "bold"),
+                anchor="w",
+                font=("Segoe UI", 8, "bold"),
                 padx=8,
-                pady=4,
+                pady=5,
                 cursor="hand2",
+                command=lambda c=cat: self._seleccionar_categoria(c),
             )
             btn.pack(fill="x", pady=2)
-            self.botones_cat[clave] = btn
+            self.botones_categoria[cat] = btn
 
-        ttk.Separator(sidebar, orient="horizontal").pack(fill="x", pady=8)
-
-        tk.Label(
-            sidebar,
-            text="FORMATO",
-            bg=PALETA["fondo"],
-            fg=PALETA["ambar"],
-            font=("Consolas", 9, "bold"),
-            anchor="w",
-        ).pack(fill="x")
-        self.combo_formato = ttk.Combobox(sidebar, values=["TODO", "VST3", "VST2", "VST"], state="readonly")
-        self.combo_formato.set("TODO")
-        self.combo_formato.bind("<<ComboboxSelected>>", lambda _e: self._refrescar_vista())
-        self.combo_formato.pack(fill="x", pady=(2, 8))
-
-        tk.Label(
-            sidebar,
-            text="ARQUITECTURA",
-            bg=PALETA["fondo"],
-            fg=PALETA["ambar"],
-            font=("Consolas", 9, "bold"),
-            anchor="w",
-        ).pack(fill="x")
-        self.combo_arq = ttk.Combobox(sidebar, values=["TODO", "64-bit", "32-bit"], state="readonly")
-        self.combo_arq.set("TODO")
-        self.combo_arq.bind("<<ComboboxSelected>>", lambda _e: self._refrescar_vista())
-        self.combo_arq.pack(fill="x", pady=(2, 8))
-
-        tk.Label(
-            sidebar,
-            text="FABRICANTE",
-            bg=PALETA["fondo"],
-            fg=PALETA["ambar"],
-            font=("Consolas", 9, "bold"),
-            anchor="w",
-        ).pack(fill="x")
-        self.combo_fabricante = ttk.Combobox(sidebar, values=["TODO"], state="readonly")
-        self.combo_fabricante.set("TODO")
-        self.combo_fabricante.bind("<<ComboboxSelected>>", lambda _e: self._refrescar_vista())
-        self.combo_fabricante.pack(fill="x", pady=(2, 8))
-
-        self.var_favoritos = tk.BooleanVar(value=False)
-        tk.Checkbutton(
-            sidebar,
-            text="★ SOLO FAVORITOS",
-            variable=self.var_favoritos,
-            command=self._refrescar_vista,
-            bg=PALETA["fondo"],
-            fg=PALETA["cian"],
-            selectcolor=PALETA["panel"],
-            activebackground=PALETA["fondo"],
-            activeforeground=PALETA["cian"],
-            font=("Consolas", 9, "bold"),
-        ).pack(anchor="w", pady=(4, 0))
-
-        # Panel derecho: cabecera de catálogo + tabla con scrollbars
-        panel_der = tk.Frame(cuerpo, bg=PALETA["fondo"], padx=12, pady=10)
-        panel_der.pack(side="left", fill="both", expand=True)
-
-        cab_cat = tk.Frame(panel_der, bg=PALETA["fondo"])
-        cab_cat.pack(fill="x", pady=(0, 8))
-
-        self.lbl_resumen_cat = tk.Label(
-            cab_cat,
-            text="CATÁLOGO · 0 PLUGINS DETECTADOS",
-            bg=PALETA["fondo"],
-            fg=PALETA["texto"],
-            font=("Consolas", 11, "bold"),
+        tk.Label(left_panel, text="FORMATO", bg="#15181E", fg="#9AA5B8", font=("Segoe UI", 8, "bold"), anchor="w").pack(
+            fill="x", pady=(10, 2)
         )
-        self.lbl_resumen_cat.pack(side="left")
+        cb_formato = ttk.Combobox(
+            left_panel,
+            textvariable=self.var_formato,
+            values=["TODO", "VST3", "VST2"],
+            state="readonly",
+            style="Rham.TCombobox",
+        )
+        cb_formato.pack(fill="x")
+        cb_formato.bind("<<ComboboxSelected>>", lambda _e: self._aplicar_filtros())
 
-        tk.Button(
-            cab_cat,
+        tk.Label(left_panel, text="ARQUITECTURA", bg="#15181E", fg="#9AA5B8", font=("Segoe UI", 8, "bold"), anchor="w").pack(
+            fill="x", pady=(8, 2)
+        )
+        cb_arq = ttk.Combobox(
+            left_panel,
+            textvariable=self.var_arquitectura,
+            values=["TODO", "64-bit", "32-bit"],
+            state="readonly",
+            style="Rham.TCombobox",
+        )
+        cb_arq.pack(fill="x")
+        cb_arq.bind("<<ComboboxSelected>>", lambda _e: self._aplicar_filtros())
+
+        tk.Label(left_panel, text="FABRICANTE", bg="#15181E", fg="#9AA5B8", font=("Segoe UI", 8, "bold"), anchor="w").pack(
+            fill="x", pady=(8, 2)
+        )
+        self.cb_fabricante = ttk.Combobox(
+            left_panel,
+            textvariable=self.var_fabricante,
+            values=["TODO"],
+            state="readonly",
+            style="Rham.TCombobox",
+        )
+        self.cb_fabricante.pack(fill="x")
+        self.cb_fabricante.bind("<<ComboboxSelected>>", lambda _e: self._aplicar_filtros())
+
+        chk_fav = tk.Checkbutton(
+            left_panel,
+            text="★ SOLO FAVORITOS",
+            variable=self.var_solo_favoritos,
+            bg="#15181E",
+            fg="#FBBF24",
+            selectcolor="#1C2028",
+            activebackground="#15181E",
+            activeforeground="#FBBF24",
+            font=("Segoe UI", 8, "bold"),
+            command=self._aplicar_filtros,
+        )
+        chk_fav.pack(anchor="w", pady=(10, 0))
+
+        # Panel central + derecho
+        right_container = tk.Frame(body, bg="#111317")
+        right_container.grid(row=0, column=1, sticky="nsew")
+        right_container.columnconfigure(0, weight=3)
+        right_container.columnconfigure(1, weight=1, minsize=250)
+        right_container.rowconfigure(0, weight=1)
+
+        # Catálogo central
+        center_panel = tk.Frame(right_container, bg="#15181E", highlightbackground="#262B35", highlightthickness=1, padx=10, pady=8)
+        center_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        center_panel.columnconfigure(0, weight=1)
+        center_panel.rowconfigure(1, weight=1)
+
+        header_bar = tk.Frame(center_panel, bg="#15181E")
+        header_bar.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        header_bar.columnconfigure(0, weight=1)
+
+        self.lbl_resumen_catalogo = tk.Label(
+            header_bar,
+            text="CATÁLOGO · 0 MOSTRADOS / 0 DETECTADOS · 0 EN CACHÉ LOCAL",
+            bg="#15181E",
+            fg="#E6EAF0",
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        )
+        self.lbl_resumen_catalogo.grid(row=0, column=0, sticky="w")
+
+        self.btn_sync_cache = tk.Button(
+            header_bar,
             text="↻ SINCRONIZAR CACHÉ",
-            command=self.sincronizar_miniaturas_async,
-            bg=PALETA["panel"],
-            fg=PALETA["cian"],
+            bg="#1C2430",
+            fg="#5CE1E6",
+            activebackground="#273242",
+            activeforeground="#8EF0F4",
             relief="flat",
-            font=("Consolas", 9, "bold"),
+            font=("Segoe UI", 8, "bold"),
             padx=10,
             pady=4,
             cursor="hand2",
-        ).pack(side="right")
+            command=self._sincronizar_cache_click,
+        )
+        self.btn_sync_cache.grid(row=0, column=1, sticky="e")
 
-        contenedor_tabla = tk.Frame(panel_der, bg=PALETA["fondo"])
-        contenedor_tabla.pack(fill="both", expand=True)
+        tree_frame = tk.Frame(center_panel, bg="#16191F")
+        tree_frame.grid(row=1, column=0, sticky="nsew")
+        tree_frame.columnconfigure(0, weight=1)
+        tree_frame.rowconfigure(0, weight=1)
 
-        columnas = ("nombre", "fabricante", "categoria", "formato", "arq", "miniatura", "fav")
-        self.tabla = ttk.Treeview(contenedor_tabla, columns=columnas, show="headings", height=18)
-        encabezados = {
+        columnas = ("nombre", "fabricante", "categoria", "formato", "arquitectura", "miniatura", "fav")
+        self.tree = ttk.Treeview(tree_frame, columns=columnas, show="headings", style="Rham.Treeview", selectmode="browse")
+
+        anchos = {
+            "nombre": 210,
+            "fabricante": 135,
+            "categoria": 95,
+            "formato": 75,
+            "arquitectura": 75,
+            "miniatura": 150,
+            "fav": 45,
+        }
+        alineaciones = {
+            "nombre": "w",
+            "fabricante": "w",
+            "categoria": "center",
+            "formato": "center",
+            "arquitectura": "center",
+            "miniatura": "w",
+            "fav": "center",
+        }
+        for col in columnas:
+            self.tree.column(col, width=anchos[col], minwidth=45, anchor=alineaciones[col])
+
+        scroll_y = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
+        scroll_x = ttk.Scrollbar(tree_frame, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        scroll_y.grid(row=0, column=1, sticky="ns")
+        scroll_x.grid(row=1, column=0, sticky="ew")
+
+        self.tree.tag_configure("par", background="#16191F")
+        self.tree.tag_configure("impar", background="#1B1F27")
+
+        # Panel lateral de vista previa / inspección
+        inspector = tk.Frame(right_container, bg="#15181E", highlightbackground="#262B35", highlightthickness=1, padx=10, pady=10)
+        inspector.grid(row=0, column=1, sticky="nsew")
+        inspector.columnconfigure(0, weight=1)
+
+        tk.Label(
+            inspector,
+            text="VISTA PREVIA DEL PLUGIN",
+            bg="#15181E",
+            fg="#FF8A3D",
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        ).grid(row=0, column=0, sticky="ew", pady=(0, 8))
+
+        preview_box = tk.Frame(inspector, bg="#0F1216", highlightbackground="#2E3542", highlightthickness=1, height=145)
+        preview_box.grid(row=1, column=0, sticky="ew")
+        preview_box.grid_propagate(False)
+        preview_box.columnconfigure(0, weight=1)
+        preview_box.rowconfigure(0, weight=1)
+
+        self.lbl_preview_img = tk.Label(
+            preview_box,
+            text="Selecciona un plugin\npara ver su miniatura",
+            bg="#0F1216",
+            fg="#7E899B",
+            font=("Segoe UI", 8),
+        )
+        self.lbl_preview_img.grid(row=0, column=0, sticky="nsew")
+
+        self.lbl_det_nombre = tk.Label(
+            inspector,
+            text="—",
+            bg="#15181E",
+            fg="#F4F6F9",
+            font=("Segoe UI", 10, "bold"),
+            anchor="w",
+            wraplength=220,
+            justify="left",
+        )
+        self.lbl_det_nombre.grid(row=2, column=0, sticky="ew", pady=(10, 2))
+
+        self.lbl_det_fabricante = tk.Label(
+            inspector,
+            text="Fabricante: —",
+            bg="#15181E",
+            fg="#A8B2C2",
+            font=("Segoe UI", 8),
+            anchor="w",
+            wraplength=220,
+            justify="left",
+        )
+        self.lbl_det_fabricante.grid(row=3, column=0, sticky="ew", pady=1)
+
+        self.lbl_det_meta = tk.Label(
+            inspector,
+            text="Formato: — · Arq: —",
+            bg="#15181E",
+            fg="#5CE1E6",
+            font=("Segoe UI", 8, "bold"),
+            anchor="w",
+        )
+        self.lbl_det_meta.grid(row=4, column=0, sticky="ew", pady=(2, 8))
+
+        tk.Label(
+            inspector,
+            text="CATEGORÍA ASIGNADA",
+            bg="#15181E",
+            fg="#9AA5B8",
+            font=("Segoe UI", 8, "bold"),
+            anchor="w",
+        ).grid(row=5, column=0, sticky="ew", pady=(0, 2))
+
+        self.var_det_categoria = tk.StringVar(value="OTRO")
+        self.cb_det_categoria = ttk.Combobox(
+            inspector,
+            textvariable=self.var_det_categoria,
+            values=CATEGORIAS,
+            state="readonly",
+            style="Rham.TCombobox",
+        )
+        self.cb_det_categoria.grid(row=6, column=0, sticky="ew")
+        self.cb_det_categoria.bind("<<ComboboxSelected>>", self._cambiar_categoria_seleccionada)
+
+        self.btn_det_fav = tk.Button(
+            inspector,
+            text="☆ MARCAR FAVORITO",
+            bg="#1E232C",
+            fg="#FBBF24",
+            activebackground="#2A313E",
+            activeforeground="#FDE68A",
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            pady=6,
+            cursor="hand2",
+            command=self._alternar_favorito_seleccionado,
+        )
+        self.btn_det_fav.grid(row=7, column=0, sticky="ew", pady=(8, 0))
+
+        self.lbl_det_ruta = tk.Label(
+            inspector,
+            text="",
+            bg="#15181E",
+            fg="#717B8C",
+            font=("Segoe UI", 7),
+            anchor="w",
+            wraplength=220,
+            justify="left",
+        )
+        self.lbl_det_ruta.grid(row=8, column=0, sticky="ew", pady=(10, 0))
+
+        # Barra inferior de controles
+        bottom_outer = tk.Frame(self.root, bg="#262B35", padx=1, pady=1)
+        bottom_outer.grid(row=2, column=0, sticky="ew", padx=8, pady=(4, 8))
+        bottom_outer.columnconfigure(0, weight=1)
+
+        bottom_bar = tk.Frame(bottom_outer, bg="#15181E", padx=8, pady=6)
+        bottom_bar.grid(row=0, column=0, sticky="ew")
+        bottom_bar.columnconfigure(1, weight=1)
+
+        tk.Label(
+            bottom_bar,
+            text="RUTA VST:",
+            bg="#15181E",
+            fg="#FF8A3D",
+            font=("Segoe UI", 8, "bold"),
+        ).grid(row=0, column=0, padx=(0, 6))
+
+        tk.Entry(
+            bottom_bar,
+            textvariable=self.var_ruta_actual,
+            state="readonly",
+            readonlybackground="#101318",
+            fg="#CBD5E1",
+            relief="flat",
+            font=("Segoe UI", 8),
+        ).grid(row=0, column=1, sticky="ew", padx=(0, 6), ipady=4)
+
+        controls_box = tk.Frame(bottom_bar, bg="#15181E")
+        controls_box.grid(row=0, column=2)
+
+        tk.Button(
+            controls_box,
+            text="EXAMINAR...",
+            bg="#222731",
+            fg="#E6EAF0",
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=8,
+            pady=4,
+            cursor="hand2",
+            command=self._examinar_carpeta,
+        ).pack(side="left", padx=(0, 4))
+
+        self.btn_escanear = tk.Button(
+            controls_box,
+            text="ESCANEAR CARPETAS",
+            bg="#B84A0E",
+            fg="#FFFFFF",
+            activebackground="#D45814",
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=10,
+            pady=4,
+            cursor="hand2",
+            command=self._iniciar_escaneo,
+        )
+        self.btn_escanear.pack(side="left", padx=(0, 6))
+
+        self.btn_auto_cache = tk.Button(
+            controls_box,
+            text="AUTO-CACHE",
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=8,
+            pady=4,
+            cursor="hand2",
+            command=lambda: self._set_modo_cache("AUTO-CACHE"),
+        )
+        self.btn_auto_cache.pack(side="left", padx=(0, 4))
+
+        self.btn_solo_local = tk.Button(
+            controls_box,
+            text="SOLO-LOCAL",
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=8,
+            pady=4,
+            cursor="hand2",
+            command=lambda: self._set_modo_cache("SOLO-LOCAL"),
+        )
+        self.btn_solo_local.pack(side="left", padx=(0, 6))
+
+        self.btn_fav_filtro = tk.Button(
+            controls_box,
+            text="★ FAV",
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=8,
+            pady=4,
+            cursor="hand2",
+            command=self._alternar_filtro_fav_rapido,
+        )
+        self.btn_fav_filtro.pack(side="left", padx=(0, 8))
+
+        self.btn_bypass = tk.Button(
+            controls_box,
+            text="BYPASS RED: OFF",
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=8,
+            pady=4,
+            cursor="hand2",
+            command=self._alternar_bypass_red,
+        )
+        self.btn_bypass.pack(side="left")
+
+        self._refrescar_botones_modo()
+        self._actualizar_encabezados_columnas()
+
+    def _enlazar_eventos(self) -> None:
+        self.var_busqueda.trace_add("write", lambda *_args: self._aplicar_filtros())
+        self.root.bind("<Control-k>", lambda _e: self._enfocar_busqueda())
+        self.root.bind("<Control-K>", lambda _e: self._enfocar_busqueda())
+        self.tree.bind("<<TreeviewSelect>>", self._on_seleccion_tabla)
+        self.tree.bind("<Double-1>", self._on_doble_clic_tabla)
+        self.root.protocol("WM_DELETE_WINDOW", self._al_cerrar)
+
+    def _enfocar_busqueda(self) -> None:
+        self.entrada_busqueda.focus_set()
+        self.entrada_busqueda.select_range(0, tk.END)
+
+    def _actualizar_encabezados_columnas(self) -> None:
+        titulos_base = {
             "nombre": "PLUGIN VST",
             "fabricante": "FABRICANTE",
             "categoria": "CATEGORÍA",
             "formato": "FORMATO",
-            "arq": "ARQ",
+            "arquitectura": "ARQ",
             "miniatura": "MINIATURA",
             "fav": "FAV",
         }
-        anchos = {
-            "nombre": 250,
-            "fabricante": 150,
-            "categoria": 110,
-            "formato": 80,
-            "arq": 75,
-            "miniatura": 175,
-            "fav": 55,
-        }
-        for col in columnas:
-            self.tabla.heading(col, text=encabezados[col])
-            self.tabla.column(col, width=anchos[col], anchor="w")
+        for col, base in titulos_base.items():
+            if col in self.COL_ORDENABLES:
+                if col == self.columna_orden:
+                    flecha = " ▼" if self.orden_descendente else " ▲"
+                    texto = f"{base}{flecha}"
+                else:
+                    texto = base
+                self.tree.heading(col, text=texto, command=lambda c=col: self._ordenar_por_columna(c))
+            else:
+                self.tree.heading(col, text=base, command="")
 
-        scroll_y = ttk.Scrollbar(contenedor_tabla, orient="vertical", command=self.tabla.yview)
-        scroll_x = ttk.Scrollbar(contenedor_tabla, orient="horizontal", command=self.tabla.xview)
-        self.tabla.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+    def _clave_orden_plugin(self, plugin: dict, columna: str, descendente: bool) -> tuple:
+        nombre = (plugin.get("nombre") or "").lower()
+        fabricante = (plugin.get("fabricante") or "Desconocido").strip()
+        es_desconocido = 1 if (not fabricante or fabricante.lower() == "desconocido") else 0
+        fab_lower = fabricante.lower()
+        categoria = (plugin.get("categoria") or "OTRO").lower()
 
-        self.tabla.grid(row=0, column=0, sticky="nsew")
-        scroll_y.grid(row=0, column=1, sticky="ns")
-        scroll_x.grid(row=1, column=0, sticky="ew")
-        contenedor_tabla.rowconfigure(0, weight=1)
-        contenedor_tabla.columnconfigure(0, weight=1)
+        if columna == "fabricante":
+            # Desconocido siempre al último tanto en A-Z como en Z-A
+            if descendente:
+                return (es_desconocido, [-ord(c) for c in fab_lower], nombre)
+            return (es_desconocido, fab_lower, nombre)
 
-        self.tabla.bind("<Double-1>", self._ciclar_categoria_seleccionada)
+        if columna == "categoria":
+            if descendente:
+                return ([-ord(c) for c in categoria], es_desconocido, fab_lower, nombre)
+            return (categoria, es_desconocido, fab_lower, nombre)
 
-        # Barra inferior estilo hardware (RUTA VST, AUTO-CACHE, SOLO-LOCAL, ESCANEAR, BYPASS RED)
-        barra_bot = tk.Frame(self.root, bg=PALETA["chasis"], padx=10, pady=8)
-        barra_bot.pack(fill="x")
+        # columna == "nombre"
+        if descendente:
+            return ([-ord(c) for c in nombre], es_desconocido, fab_lower)
+        return (nombre, es_desconocido, fab_lower)
 
-        tk.Label(
-            barra_bot,
-            text="RUTA VST:",
-            bg=PALETA["chasis"],
-            fg=PALETA["texto"],
-            font=("Consolas", 9, "bold"),
-        ).pack(side="left", padx=(0, 6))
-
-        self.var_ruta = tk.StringVar(value=self.carpeta_vst)
-        tk.Entry(
-            barra_bot,
-            textvariable=self.var_ruta,
-            bg=PALETA["fondo"],
-            fg=PALETA["texto"],
-            relief="flat",
-            font=("Consolas", 9),
-            width=30,
-        ).pack(side="left", ipady=4, padx=(0, 6))
-
-        tk.Button(
-            barra_bot,
-            text="EXAMINAR...",
-            command=self.elegir_carpeta,
-            bg=PALETA["panel"],
-            fg=PALETA["texto"],
-            relief="flat",
-            font=("Consolas", 9, "bold"),
-            padx=8,
-            pady=4,
-            cursor="hand2",
-        ).pack(side="left", padx=(0, 8))
-
-        tk.Button(
-            barra_bot,
-            text="ESCANEAR CARPETAS",
-            command=self.escanear_plugins,
-            bg=PALETA["fondo"],
-            fg=PALETA["cian"],
-            relief="flat",
-            font=("Consolas", 10, "bold"),
-            padx=12,
-            pady=5,
-            cursor="hand2",
-        ).pack(side="left", padx=(0, 8))
-
-        self.btn_auto_cache = tk.Button(
-            barra_bot,
-            text="AUTO-CACHE",
-            command=self._activar_auto_cache,
-            bg=PALETA["panel"],
-            fg=PALETA["cian"],
-            relief="flat",
-            font=("Consolas", 9, "bold"),
-            padx=8,
-            pady=4,
-            cursor="hand2",
+    def _ordenar_plugins(self, lista: list[dict]) -> list[dict]:
+        return sorted(
+            lista,
+            key=lambda p: self._clave_orden_plugin(p, self.columna_orden, self.orden_descendente),
         )
-        self.btn_auto_cache.pack(side="left", padx=(0, 6))
 
-        self.btn_solo_local = tk.Button(
-            barra_bot,
-            text="SOLO-LOCAL",
-            command=self._alternar_solo_local,
-            bg=PALETA["panel"],
-            fg=PALETA["texto"],
-            relief="flat",
-            font=("Consolas", 9, "bold"),
-            padx=8,
-            pady=4,
-            cursor="hand2",
+    def _ordenar_por_columna(self, columna: str) -> None:
+        if columna not in self.COL_ORDENABLES:
+            return
+        if self.columna_orden == columna:
+            self.orden_descendente = not self.orden_descendente
+        else:
+            self.columna_orden = columna
+            self.orden_descendente = False
+        self._actualizar_encabezados_columnas()
+        self._aplicar_filtros()
+
+    def _refrescar_botones_modo(self) -> None:
+        if self.modo_cache == "AUTO-CACHE":
+            self.btn_auto_cache.configure(bg="#2E1A0B", fg="#FF9E5E")
+            self.btn_solo_local.configure(bg="#222731", fg="#9AA5B8")
+        else:
+            self.btn_auto_cache.configure(bg="#222731", fg="#9AA5B8")
+            self.btn_solo_local.configure(bg="#10292E", fg="#5CE1E6")
+
+        if self.var_solo_favoritos.get():
+            self.btn_fav_filtro.configure(bg="#332609", fg="#FBBF24")
+        else:
+            self.btn_fav_filtro.configure(bg="#222731", fg="#CBD5E1")
+
+        if self.bypass_red:
+            self.btn_bypass.configure(bg="#381418", fg="#F87171", text="BYPASS RED: ON")
+        else:
+            self.btn_bypass.configure(bg="#222731", fg="#A8B2C2", text="BYPASS RED: OFF")
+
+    def _set_modo_cache(self, modo: str) -> None:
+        self.modo_cache = modo
+        self._refrescar_botones_modo()
+        self._guardar_catalogo()
+
+    def _alternar_filtro_fav_rapido(self) -> None:
+        self.var_solo_favoritos.set(not self.var_solo_favoritos.get())
+        self._refrescar_botones_modo()
+        self._aplicar_filtros()
+
+    def _alternar_bypass_red(self) -> None:
+        self.bypass_red = not self.bypass_red
+        self._refrescar_botones_modo()
+        self._actualizar_etiqueta_red()
+        self._guardar_catalogo()
+
+    def _actualizar_etiqueta_red(self) -> None:
+        if self.bypass_red:
+            self.lbl_estado_red.configure(text="● BYPASS RED", bg="#381418", fg="#F87171")
+        elif self.online:
+            self.lbl_estado_red.configure(text="● ONLINE", bg="#0D291E", fg="#34D399")
+        else:
+            self.lbl_estado_red.configure(text="● OFFLINE", bg="#2A210B", fg="#FBBF24")
+
+    def _verificar_red_en_segundo_plano(self) -> None:
+        def tarea() -> None:
+            estado = tiene_conexion_red()
+            self.root.after(0, lambda: self._set_estado_red(estado))
+
+        threading.Thread(target=tarea, daemon=True).start()
+
+    def _set_estado_red(self, estado: bool) -> None:
+        self.online = estado
+        self._actualizar_etiqueta_red()
+
+    def _cargar_catalogo_inicial(self) -> None:
+        if os.path.isfile(self.catalogo_path):
+            try:
+                with open(self.catalogo_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                self.rutas_vst = data.get("rutas_vst") or self.rutas_vst
+                self.modo_cache = data.get("modo_cache", "AUTO-CACHE")
+                self.bypass_red = bool(data.get("bypass_red", False))
+                self.plugins = data.get("plugins") or []
+            except Exception:
+                self.plugins = []
+
+        # Re-evaluar fabricantes/categorías pendientes si siguen en Desconocido/OTRO
+        for p in self.plugins:
+            if not p.get("fabricante") or p.get("fabricante") == "Desconocido":
+                fab = detectar_fabricante(p.get("nombre", ""), p.get("ruta", ""))
+                if fab != "Desconocido":
+                    p["fabricante"] = fab
+            if not p.get("categoria") or p.get("categoria") == "OTRO":
+                cat = detectar_categoria(p.get("nombre", ""), p.get("fabricante", ""), p.get("ruta", ""))
+                if cat != "OTRO":
+                    p["categoria"] = cat
+
+        # Orden inicial automático por fabricante (Desconocido siempre al último) y luego por nombre
+        self.columna_orden = "fabricante"
+        self.orden_descendente = False
+        self.plugins = self._ordenar_plugins(self.plugins)
+
+        self.var_ruta_actual.set(self.rutas_vst[0] if self.rutas_vst else "")
+        self._refrescar_botones_modo()
+        self._actualizar_encabezados_columnas()
+        self._actualizar_combo_fabricantes()
+        self._aplicar_filtros()
+
+    def _guardar_catalogo(self) -> None:
+        try:
+            os.makedirs(self.datos_dir, exist_ok=True)
+            payload = {
+                "actualizado_en": datetime.now(timezone.utc).isoformat(),
+                "rutas_vst": self.rutas_vst,
+                "modo_cache": self.modo_cache,
+                "bypass_red": self.bypass_red,
+                "plugins": self.plugins,
+            }
+            with open(self.catalogo_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    def _contar_en_cache(self) -> int:
+        total = 0
+        for p in self.plugins:
+            ruta_mini = p.get("miniatura") or obtener_ruta_miniatura(p, self.miniaturas_dir)
+            if ruta_mini and os.path.isfile(ruta_mini) and os.path.getsize(ruta_mini) > 0:
+                total += 1
+        return total
+
+    def _actualizar_combo_fabricantes(self) -> None:
+        fabs = sorted({(p.get("fabricante") or "Desconocido") for p in self.plugins}, key=lambda x: (x.lower() == "desconocido", x.lower()))
+        actual = self.var_fabricante.get()
+        valores = ["TODO"] + fabs
+        self.cb_fabricante.configure(values=valores)
+        if actual not in valores:
+            self.var_fabricante.set("TODO")
+
+    def _seleccionar_categoria(self, categoria: str) -> None:
+        self.var_categoria.set(categoria)
+        self._aplicar_filtros()
+
+    def _actualizar_botones_categoria(self, conteos: dict[str, int], total_general: int) -> None:
+        activa = self.var_categoria.get()
+        for cat, btn in self.botones_categoria.items():
+            cantidad = total_general if cat == "TODO" else conteos.get(cat, 0)
+            btn.configure(text=f"{cat} ({cantidad})")
+            if cat == activa:
+                btn.configure(bg="#9A3F0C", fg="#FFFFFF")
+            else:
+                btn.configure(bg="#1C2028", fg="#D7DDE8")
+
+    def _aplicar_filtros(self) -> None:
+        texto = self.var_busqueda.get().strip().lower()
+        cat_filtro = self.var_categoria.get()
+        fmt_filtro = self.var_formato.get()
+        arq_filtro = self.var_arquitectura.get()
+        fab_filtro = self.var_fabricante.get()
+        solo_fav = self.var_solo_favoritos.get()
+
+        # Conteos por categoría según filtros distintos a categoría
+        conteos = {c: 0 for c in CATEGORIAS}
+        total_sin_cat = 0
+        for p in self.plugins:
+            if fmt_filtro != "TODO" and p.get("formato") != fmt_filtro:
+                continue
+            if arq_filtro != "TODO" and p.get("arquitectura") != arq_filtro:
+                continue
+            if fab_filtro != "TODO" and (p.get("fabricante") or "Desconocido") != fab_filtro:
+                continue
+            if solo_fav and not p.get("favorito"):
+                continue
+            if texto:
+                haystack = f"{p.get('nombre', '')} {p.get('fabricante', '')} {p.get('categoria', '')} {p.get('formato', '')}".lower()
+                if texto not in haystack:
+                    continue
+            total_sin_cat += 1
+            c_p = p.get("categoria", "OTRO")
+            if c_p in conteos:
+                conteos[c_p] += 1
+
+        self._actualizar_botones_categoria(conteos, total_sin_cat)
+
+        filtrados: list[dict] = []
+        for p in self.plugins:
+            if cat_filtro != "TODO" and p.get("categoria", "OTRO") != cat_filtro:
+                continue
+            if fmt_filtro != "TODO" and p.get("formato") != fmt_filtro:
+                continue
+            if arq_filtro != "TODO" and p.get("arquitectura") != arq_filtro:
+                continue
+            if fab_filtro != "TODO" and (p.get("fabricante") or "Desconocido") != fab_filtro:
+                continue
+            if solo_fav and not p.get("favorito"):
+                continue
+            if texto:
+                haystack = f"{p.get('nombre', '')} {p.get('fabricante', '')} {p.get('categoria', '')} {p.get('formato', '')}".lower()
+                if texto not in haystack:
+                    continue
+            filtrados.append(p)
+
+        self.plugins_filtrados = self._ordenar_plugins(filtrados)
+        self._poblar_tabla()
+
+        en_cache = self._contar_en_cache()
+        total_detectados = len(self.plugins)
+        mostrados = len(self.plugins_filtrados)
+        self.lbl_contador_cache.configure(text=f"{en_cache} / {total_detectados} CACHÉ")
+        self.lbl_resumen_catalogo.configure(
+            text=f"CATÁLOGO · {mostrados} MOSTRADOS / {total_detectados} DETECTADOS · {en_cache} EN CACHÉ LOCAL"
         )
-        self.btn_solo_local.pack(side="left", padx=(0, 8))
 
-        tk.Button(
-            barra_bot,
-            text="★ FAV",
-            command=self._alternar_favorito_seleccionado,
-            bg=PALETA["panel"],
-            fg=PALETA["ambar"],
-            relief="flat",
-            font=("Consolas", 9, "bold"),
-            padx=8,
-            pady=4,
-            cursor="hand2",
-        ).pack(side="left", padx=(0, 8))
+    def _poblar_tabla(self) -> None:
+        seleccion_actual = self._obtener_plugin_seleccionado()
+        clave_sel = seleccion_actual.get("ruta") if seleccion_actual else None
 
-        self.btn_bypass = tk.Button(
-            barra_bot,
-            text="BYPASS RED: OFF",
-            command=self._alternar_bypass_red,
-            bg=PALETA["panel"],
-            fg=PALETA["ambar"],
-            relief="flat",
-            font=("Consolas", 9, "bold"),
-            padx=10,
-            pady=4,
-            cursor="hand2",
+        self.tree.delete(*self.tree.get_children())
+        for idx, p in enumerate(self.plugins_filtrados):
+            ruta_mini = p.get("miniatura") or obtener_ruta_miniatura(p, self.miniaturas_dir)
+            tiene_mini = bool(ruta_mini and os.path.isfile(ruta_mini) and os.path.getsize(ruta_mini) > 0)
+            estado_mini = "En caché (.png)" if tiene_mini else "Sin miniatura (pendiente)"
+            fav_txt = "★" if p.get("favorito") else ""
+            tag = "par" if idx % 2 == 0 else "impar"
+
+            iid = str(idx)
+            self.tree.insert(
+                "",
+                "end",
+                iid=iid,
+                values=(
+                    p.get("nombre", ""),
+                    p.get("fabricante", "Desconocido"),
+                    p.get("categoria", "OTRO"),
+                    p.get("formato", ""),
+                    p.get("arquitectura", ""),
+                    estado_mini,
+                    fav_txt,
+                ),
+                tags=(tag,),
+            )
+            if clave_sel and p.get("ruta") == clave_sel:
+                self.tree.selection_set(iid)
+                self.tree.see(iid)
+
+    def _obtener_plugin_seleccionado(self) -> dict | None:
+        sel = self.tree.selection()
+        if not sel:
+            return None
+        try:
+            idx = int(sel[0])
+            if 0 <= idx < len(self.plugins_filtrados):
+                return self.plugins_filtrados[idx]
+        except ValueError:
+            pass
+        return None
+
+    def _on_seleccion_tabla(self, _event=None) -> None:
+        plugin = self._obtener_plugin_seleccionado()
+        if not plugin:
+            return
+
+        self.lbl_det_nombre.configure(text=plugin.get("nombre", "—"))
+        self.lbl_det_fabricante.configure(text=f"Fabricante: {plugin.get('fabricante', 'Desconocido')}")
+        self.lbl_det_meta.configure(text=f"Formato: {plugin.get('formato', '—')} · Arq: {plugin.get('arquitectura', '—')}")
+        self.var_det_categoria.set(plugin.get("categoria", "OTRO"))
+        self.btn_det_fav.configure(
+            text="★ EN FAVORITOS" if plugin.get("favorito") else "☆ MARCAR FAVORITO"
         )
-        self.btn_bypass.pack(side="right")
+        self.lbl_det_ruta.configure(text=plugin.get("ruta", ""))
 
-    def abrir_config(self) -> None:
+        ruta_mini = plugin.get("miniatura") or obtener_ruta_miniatura(plugin, self.miniaturas_dir)
+        if not (ruta_mini and os.path.isfile(ruta_mini) and os.path.getsize(ruta_mini) > 0):
+            if crear_miniatura_local_respaldo(plugin, ruta_mini):
+                plugin["miniatura"] = ruta_mini
+
+        self._mostrar_imagen_inspector(ruta_mini)
+
+    def _mostrar_imagen_inspector(self, ruta_img: str) -> None:
+        if PIL_DISPONIBLE and Image is not None and ImageTk is not None and ruta_img and os.path.isfile(ruta_img):
+            try:
+                with Image.open(ruta_img) as im:
+                    copia = im.copy()
+                    copia.thumbnail((224, 132))
+                    foto = ImageTk.PhotoImage(copia)
+                self._foto_preview = foto
+                self.lbl_preview_img.configure(image=self._foto_preview, text="")
+                return
+            except Exception:
+                pass
+        self._foto_preview = None
+        self.lbl_preview_img.configure(image="", text="Sin vista previa disponible")
+
+    def _on_doble_clic_tabla(self, _event=None) -> None:
+        plugin = self._obtener_plugin_seleccionado()
+        if not plugin:
+            return
+        actual = plugin.get("categoria", "OTRO")
+        idx = CATEGORIAS.index(actual) if actual in CATEGORIAS else len(CATEGORIAS) - 1
+        plugin["categoria"] = CATEGORIAS[(idx + 1) % len(CATEGORIAS)]
+        self._guardar_catalogo()
+        self._aplicar_filtros()
+        self._on_seleccion_tabla()
+
+    def _cambiar_categoria_seleccionada(self, _event=None) -> None:
+        plugin = self._obtener_plugin_seleccionado()
+        if not plugin:
+            return
+        plugin["categoria"] = self.var_det_categoria.get()
+        self._guardar_catalogo()
+        self._aplicar_filtros()
+        self._on_seleccion_tabla()
+
+    def _alternar_favorito_seleccionado(self) -> None:
+        plugin = self._obtener_plugin_seleccionado()
+        if not plugin:
+            return
+        plugin["favorito"] = not bool(plugin.get("favorito"))
+        self._guardar_catalogo()
+        self._aplicar_filtros()
+        self._on_seleccion_tabla()
+
+    def _examinar_carpeta(self) -> None:
+        carpeta = filedialog.askdirectory(
+            title="Seleccionar carpeta de plugins VST",
+            initialdir=self.var_ruta_actual.get() or "C:\\",
+        )
+        if carpeta:
+            normalizada = os.path.normpath(carpeta)
+            if normalizada not in self.rutas_vst:
+                self.rutas_vst.insert(0, normalizada)
+            self.var_ruta_actual.set(normalizada)
+            self._guardar_catalogo()
+
+    def _abrir_config_rutas(self) -> None:
         win = tk.Toplevel(self.root)
-        win.title("RHAM SCAN VST v1.0 - Configuración")
-        win.geometry("620x460")
-        win.configure(bg=PALETA["fondo"])
+        win.title("Configuración de rutas VST")
+        win.geometry("540x280")
+        win.configure(bg="#15181E")
         win.transient(self.root)
         win.grab_set()
 
         tk.Label(
             win,
-            text="CONFIGURACIÓN DEL PORTABLE",
-            bg=PALETA["fondo"],
-            fg=PALETA["cian"],
-            font=("Consolas", 12, "bold"),
-        ).pack(anchor="w", padx=16, pady=(14, 8))
+            text="Carpetas configuradas para escaneo VST2 / VST3:",
+            bg="#15181E",
+            fg="#FF8A3D",
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        ).pack(fill="x", padx=12, pady=(12, 6))
 
-        tk.Label(
+        listbox = tk.Listbox(
             win,
-            text="Rutas de escaneo VST:",
-            bg=PALETA["fondo"],
-            fg=PALETA["texto"],
-            font=("Consolas", 9, "bold"),
-        ).pack(anchor="w", padx=16)
-
-        marco_rutas = tk.Frame(win, bg=PALETA["fondo"])
-        marco_rutas.pack(fill="x", padx=16, pady=4)
-
-        lista_rutas = tk.Listbox(
-            marco_rutas,
-            bg=PALETA["panel"],
-            fg=PALETA["texto"],
-            selectbackground=PALETA["chasis_oscuro"],
+            bg="#0F1216",
+            fg="#E6EAF0",
+            selectbackground="#9A3F0C",
+            selectforeground="#FFFFFF",
             relief="flat",
-            height=5,
-            font=("Consolas", 9),
+            font=("Segoe UI", 9),
+            height=7,
         )
-        lista_rutas.pack(side="left", fill="x", expand=True)
-        for r in self.rutas_escaneo:
-            lista_rutas.insert("end", r)
+        listbox.pack(fill="both", expand=True, padx=12)
+        for r in self.rutas_vst:
+            listbox.insert(tk.END, r)
 
-        btns_rutas = tk.Frame(marco_rutas, bg=PALETA["fondo"])
-        btns_rutas.pack(side="left", padx=(8, 0))
+        btns = tk.Frame(win, bg="#15181E")
+        btns.pack(fill="x", padx=12, pady=10)
 
-        def agregar_ruta():
-            sel = filedialog.askdirectory(initialdir=self.carpeta_vst or "C:\\")
-            if sel and sel not in self.rutas_escaneo:
-                self.rutas_escaneo.append(sel)
-                lista_rutas.insert("end", sel)
+        def agregar() -> None:
+            c = filedialog.askdirectory(title="Agregar carpeta VST")
+            if c:
+                norm = os.path.normpath(c)
+                if norm not in self.rutas_vst:
+                    self.rutas_vst.append(norm)
+                    listbox.insert(tk.END, norm)
 
-        def quitar_ruta():
-            cur = lista_rutas.curselection()
-            if cur:
-                idx = cur[0]
-                lista_rutas.delete(idx)
-                del self.rutas_escaneo[idx]
+        def quitar() -> None:
+            sel = listbox.curselection()
+            if sel and len(self.rutas_vst) > 1:
+                idx = sel[0]
+                self.rutas_vst.pop(idx)
+                listbox.delete(idx)
 
-        tk.Button(
-            btns_rutas, text="+ AÑADIR", command=agregar_ruta,
-            bg=PALETA["panel"], fg=PALETA["cian"], relief="flat",
-            font=("Consolas", 8, "bold"), padx=8, pady=4, cursor="hand2",
-        ).pack(fill="x", pady=(0, 4))
-        tk.Button(
-            btns_rutas, text="- QUITAR", command=quitar_ruta,
-            bg=PALETA["panel"], fg=PALETA["ambar"], relief="flat",
-            font=("Consolas", 8, "bold"), padx=8, pady=4, cursor="hand2",
-        ).pack(fill="x")
-
-        tk.Label(
-            win,
-            text="Carpeta de caché local de miniaturas:",
-            bg=PALETA["fondo"],
-            fg=PALETA["texto"],
-            font=("Consolas", 9, "bold"),
-        ).pack(anchor="w", padx=16, pady=(10, 2))
-
-        marco_cache = tk.Frame(win, bg=PALETA["fondo"])
-        marco_cache.pack(fill="x", padx=16)
-
-        var_cache = tk.StringVar(value=self.carpeta_cache)
-        tk.Entry(
-            marco_cache, textvariable=var_cache, bg=PALETA["panel"],
-            fg=PALETA["texto"], relief="flat", font=("Consolas", 9),
-        ).pack(side="left", fill="x", expand=True, ipady=4, padx=(0, 8))
-
-        def elegir_cache():
-            sel = filedialog.askdirectory(initialdir=var_cache.get() or BASE_DIR)
-            if sel:
-                var_cache.set(sel)
-
-        tk.Button(
-            marco_cache, text="EXAMINAR...", command=elegir_cache,
-            bg=PALETA["panel"], fg=PALETA["texto"], relief="flat",
-            font=("Consolas", 8, "bold"), padx=8, pady=4, cursor="hand2",
-        ).pack(side="left")
-
-        tk.Label(
-            win,
-            text="DAW de referencia (opcional, dejar en blanco para reporte neutral):",
-            bg=PALETA["fondo"],
-            fg=PALETA["texto"],
-            font=("Consolas", 9, "bold"),
-        ).pack(anchor="w", padx=16, pady=(10, 2))
-
-        var_daw = tk.StringVar(value=self.daw_referencia)
-        tk.Entry(
-            win, textvariable=var_daw, bg=PALETA["panel"],
-            fg=PALETA["texto"], relief="flat", font=("Consolas", 9),
-        ).pack(fill="x", padx=16, ipady=4)
-
-        var_scan_ini = tk.BooleanVar(value=self.escanear_al_inicio)
-        var_sync_ini = tk.BooleanVar(value=self.sincronizar_al_inicio)
-
-        tk.Checkbutton(
-            win, text="Escanear carpetas al iniciar", variable=var_scan_ini,
-            bg=PALETA["fondo"], fg=PALETA["texto"], selectcolor=PALETA["panel"],
-            activebackground=PALETA["fondo"], font=("Consolas", 9),
-        ).pack(anchor="w", padx=16, pady=(10, 2))
-
-        tk.Checkbutton(
-            win, text="Sincronizar miniaturas pendientes al iniciar (si hay red)", variable=var_sync_ini,
-            bg=PALETA["fondo"], fg=PALETA["texto"], selectcolor=PALETA["panel"],
-            activebackground=PALETA["fondo"], font=("Consolas", 9),
-        ).pack(anchor="w", padx=16)
-
-        def limpiar_huerfanas():
-            os.makedirs(var_cache.get() or MINIATURAS_DIR, exist_ok=True)
-            validos = {id_miniatura(p) for p in self.plugins}
-            eliminados = 0
-            for archivo in os.listdir(var_cache.get() or MINIATURAS_DIR):
-                if archivo not in validos:
-                    try:
-                        os.remove(os.path.join(var_cache.get() or MINIATURAS_DIR, archivo))
-                        eliminados += 1
-                    except OSError:
-                        pass
-            self._refrescar_vista()
-            messagebox.showinfo("RHAM SCAN VST", f"Miniaturas huérfanas eliminadas: {eliminados}")
-
-        def guardar_y_cerrar():
-            self.rutas_escaneo = list(lista_rutas.get(0, "end"))
-            if self.rutas_escaneo:
-                self.carpeta_vst = self.rutas_escaneo[0]
-                self.var_ruta.set(self.carpeta_vst)
-            nueva_cache = var_cache.get().strip() or MINIATURAS_DIR
-            self.carpeta_cache = nueva_cache
-            os.makedirs(self.carpeta_cache, exist_ok=True)
-            self.daw_referencia = var_daw.get().strip()
-            self.escanear_al_inicio = var_scan_ini.get()
-            self.sincronizar_al_inicio = var_sync_ini.get()
-            for p in self.plugins:
-                p["miniatura_ok"] = self._miniatura_existe(p)
+        def guardar_y_cerrar() -> None:
+            if self.rutas_vst:
+                self.var_ruta_actual.set(self.rutas_vst[0])
             self._guardar_catalogo()
-            self._refrescar_vista()
             win.destroy()
 
-        pie = tk.Frame(win, bg=PALETA["fondo"])
-        pie.pack(fill="x", padx=16, pady=14)
+        tk.Button(btns, text="+ Agregar carpeta", bg="#222731", fg="#E6EAF0", relief="flat", padx=10, pady=4, command=agregar).pack(
+            side="left", padx=(0, 6)
+        )
+        tk.Button(btns, text="Quitar seleccionada", bg="#2A181B", fg="#F87171", relief="flat", padx=10, pady=4, command=quitar).pack(
+            side="left"
+        )
+        tk.Button(btns, text="Guardar", bg="#9A3F0C", fg="#FFFFFF", relief="flat", padx=14, pady=4, command=guardar_y_cerrar).pack(
+            side="right"
+        )
 
-        tk.Button(
-            pie, text="LIMPIAR HUÉRFANAS", command=limpiar_huerfanas,
-            bg=PALETA["panel"], fg=PALETA["ambar"], relief="flat",
-            font=("Consolas", 9, "bold"), padx=10, pady=5, cursor="hand2",
-        ).pack(side="left")
-
-        tk.Button(
-            pie, text="GUARDAR", command=guardar_y_cerrar,
-            bg=PALETA["chasis"], fg=PALETA["texto"], relief="flat",
-            font=("Consolas", 9, "bold"), padx=14, pady=5, cursor="hand2",
-        ).pack(side="right")
-
-    def elegir_carpeta(self) -> None:
-        seleccion = filedialog.askdirectory(initialdir=self.var_ruta.get() or "C:\\")
-        if seleccion:
-            self.carpeta_vst = seleccion
-            self.var_ruta.set(seleccion)
-            if seleccion not in self.rutas_escaneo:
-                self.rutas_escaneo.insert(0, seleccion)
-            self._guardar_catalogo()
-
-    def escanear_plugins(self) -> None:
-        carpeta_principal = self.var_ruta.get().strip() or self.carpeta_vst
-        rutas_a_escanear: list[str] = []
-        if carpeta_principal:
-            rutas_a_escanear.append(carpeta_principal)
-        for r in self.rutas_escaneo:
-            if r and r not in rutas_a_escanear:
-                rutas_a_escanear.append(r)
-
-        rutas_validas = [r for r in rutas_a_escanear if os.path.isdir(r)]
-        if not rutas_validas:
-            messagebox.showwarning("RHAM SCAN VST", f"Ninguna carpeta válida encontrada:\n{carpeta_principal}")
+    def _iniciar_escaneo(self) -> None:
+        if self.ocupado:
             return
+        self.ocupado = True
+        self.btn_escanear.configure(state="disabled", text="ESCANEANDO...")
+        self.btn_sync_cache.configure(state="disabled")
 
-        self.carpeta_vst = rutas_validas[0]
-        self.var_ruta.set(self.carpeta_vst)
-        existentes = {p.get("ruta"): p for p in self.plugins}
-        encontrados: list[dict] = []
-        vistos: set[str] = set()
+        rutas = list(self.rutas_vst)
+        permitir_red = (self.modo_cache == "AUTO-CACHE") and (not self.bypass_red)
 
-        for carpeta in rutas_validas:
-            for raiz, dirs, archivos in os.walk(carpeta):
-                for d in list(dirs):
-                    if d.lower().endswith(".vst3"):
-                        ruta_full = os.path.abspath(os.path.join(raiz, d))
-                        if ruta_full in vistos:
-                            dirs.remove(d)
-                            continue
-                        vistos.add(ruta_full)
-                        nombre = os.path.splitext(d)[0]
-                        prev = existentes.get(ruta_full, {})
-                        plugin = {
-                            "nombre": nombre,
-                            "fabricante": prev.get("fabricante") or inferir_fabricante(nombre, ruta_full),
-                            "categoria": prev.get("categoria") or clasificar_categoria_automatica(nombre, ruta_full),
-                            "formato": "VST3",
-                            "arquitectura": detectar_arquitectura_pe(ruta_full),
-                            "ruta": ruta_full,
-                            "favorito": bool(prev.get("favorito", False)),
-                        }
-                        plugin["miniatura_ok"] = self._miniatura_existe(plugin)
-                        encontrados.append(plugin)
-                        dirs.remove(d)
+        def tarea() -> None:
+            detectados = escanear_rutas_vst(rutas)
+            existentes_por_ruta = {os.path.normcase(os.path.abspath(p.get("ruta", ""))): p for p in self.plugins if p.get("ruta")}
 
-                for archivo in archivos:
-                    ext = os.path.splitext(archivo)[1].lower()
-                    if ext in (".vst3", ".dll"):
-                        ruta_full = os.path.abspath(os.path.join(raiz, archivo))
-                        if ruta_full in vistos:
-                            continue
-                        vistos.add(ruta_full)
-                        nombre = os.path.splitext(archivo)[0]
-                        formato = "VST3" if ext == ".vst3" else "VST2"
-                        prev = existentes.get(ruta_full, {})
-                        plugin = {
-                            "nombre": nombre,
-                            "fabricante": prev.get("fabricante") or inferir_fabricante(nombre, ruta_full),
-                            "categoria": prev.get("categoria") or clasificar_categoria_automatica(nombre, ruta_full),
-                            "formato": formato,
-                            "arquitectura": detectar_arquitectura_pe(ruta_full),
-                            "ruta": ruta_full,
-                            "favorito": bool(prev.get("favorito", False)),
-                        }
-                        plugin["miniatura_ok"] = self._miniatura_existe(plugin)
-                        encontrados.append(plugin)
+            combinados: list[dict] = []
+            for d in detectados:
+                clave = os.path.normcase(os.path.abspath(d["ruta"]))
+                previo = existentes_por_ruta.get(clave)
+                if previo:
+                    d["favorito"] = bool(previo.get("favorito", False))
+                    if previo.get("categoria") and previo.get("categoria") != "OTRO":
+                        d["categoria"] = previo["categoria"]
+                    if previo.get("fabricante") and previo.get("fabricante") != "Desconocido":
+                        d["fabricante"] = previo["fabricante"]
+                    if previo.get("miniatura"):
+                        d["miniatura"] = previo["miniatura"]
 
-        self.plugins = encontrados
-        self._guardar_catalogo()
-        self._refrescar_vista()
-        if not self.solo_local and not self.bypass_red:
-            self.sincronizar_miniaturas_async()
+                ruta_mini, ok = obtener_miniatura_plugin(d, self.miniaturas_dir, permitir_red=permitir_red)
+                if ok and ruta_mini:
+                    d["miniatura"] = ruta_mini
+                combinados.append(d)
 
-    def _descargar_miniatura_plugin(self, plugin: dict) -> bool:
-        if not self._tiene_conexion():
-            return False
-        os.makedirs(self.carpeta_cache, exist_ok=True)
-        destino = os.path.join(self.carpeta_cache, id_miniatura(plugin))
-        consulta = quote_plus(f"{plugin.get('nombre', '')} {plugin.get('fabricante', '')} vst plugin gui")
-        url = f"https://duckduckgo.com/?q={consulta}&iax=images&ia=images"
-        try:
-            req = Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
-            with urlopen(req, timeout=4) as resp:
-                html = resp.read().decode("utf-8", errors="ignore")
-            match = re.search(r"https?://[^\s\"']+\.(?:png|jpg|jpeg|webp)", html, re.IGNORECASE)
-            if not match:
-                return False
-            img_req = Request(match.group(0), headers={"User-Agent": "Mozilla/5.0"})
-            with urlopen(img_req, timeout=5) as img_resp:
-                data = img_resp.read()
-            if len(data) < 512:
-                return False
-            with open(destino, "wb") as out:
-                out.write(data)
-            return True
-        except Exception:
-            return False
-
-    def sincronizar_miniaturas_async(self) -> None:
-        if not self.plugins:
-            return
-        if self.solo_local or self.bypass_red:
-            self._refrescar_vista()
-            return
-
-        def tarea():
-            cambios = False
-            for p in self.plugins:
-                if self._miniatura_existe(p):
-                    if not p.get("miniatura_ok"):
-                        p["miniatura_ok"] = True
-                        cambios = True
-                    continue
-                if self._descargar_miniatura_plugin(p):
-                    p["miniatura_ok"] = True
-                    cambios = True
-                else:
-                    p["miniatura_ok"] = False
-
-            if cambios:
-                self._guardar_catalogo()
-            self.root.after(0, self._refrescar_vista)
+            self.root.after(0, lambda: self._finalizar_escaneo(combinados))
 
         threading.Thread(target=tarea, daemon=True).start()
 
-    def _activar_auto_cache(self) -> None:
-        self.solo_local = False
-        self.bypass_red = False
+    def _finalizar_escaneo(self, combinados: list[dict]) -> None:
+        self.columna_orden = "fabricante"
+        self.orden_descendente = False
+        self.plugins = self._ordenar_plugins(combinados)
         self._guardar_catalogo()
-        self._refrescar_vista()
-        self.sincronizar_miniaturas_async()
+        self._actualizar_combo_fabricantes()
+        self._aplicar_filtros()
 
-    def _alternar_solo_local(self) -> None:
-        self.solo_local = not self.solo_local
-        if self.solo_local:
-            self.bypass_red = False
-        self._guardar_catalogo()
-        self._refrescar_vista()
+        self.ocupado = False
+        self.btn_escanear.configure(state="normal", text="ESCANEAR CARPETAS")
+        self.btn_sync_cache.configure(state="normal")
 
-    def _alternar_bypass_red(self) -> None:
-        self.bypass_red = not self.bypass_red
-        if self.bypass_red:
-            self.solo_local = False
-        self._guardar_catalogo()
-        self._refrescar_vista()
-        if not self.bypass_red and not self.solo_local:
-            self.sincronizar_miniaturas_async()
-
-    def _seleccionar_categoria(self, clave: str) -> None:
-        self.categoria_activa = clave
-        self._refrescar_vista()
-
-    def _obtener_seleccion_plugin(self) -> dict | None:
-        sel = self.tabla.selection()
-        if not sel:
-            return None
-        valores = self.tabla.item(sel[0], "values")
-        if not valores:
-            return None
-        nombre_buscado = valores[0]
-        for p in self.plugins:
-            if p.get("nombre") == nombre_buscado:
-                return p
-        return None
-
-    def _alternar_favorito_seleccionado(self) -> None:
-        plugin = self._obtener_seleccion_plugin()
-        if not plugin:
+    def _sincronizar_cache_click(self) -> None:
+        if self.ocupado or not self.plugins:
             return
-        plugin["favorito"] = not bool(plugin.get("favorito", False))
+        self.ocupado = True
+        self.btn_sync_cache.configure(state="disabled", text="SINCRONIZANDO...")
+        self.btn_escanear.configure(state="disabled")
+
+        permitir_red = (self.modo_cache == "AUTO-CACHE") and (not self.bypass_red)
+
+        def tarea() -> None:
+            for p in self.plugins:
+                ruta_mini, ok = obtener_miniatura_plugin(p, self.miniaturas_dir, permitir_red=permitir_red)
+                if ok and ruta_mini:
+                    p["miniatura"] = ruta_mini
+            self.root.after(0, self._finalizar_sync_cache)
+
+        threading.Thread(target=tarea, daemon=True).start()
+
+    def _finalizar_sync_cache(self) -> None:
         self._guardar_catalogo()
-        self._refrescar_vista()
+        self._aplicar_filtros()
+        self._on_seleccion_tabla()
+        self.ocupado = False
+        self.btn_sync_cache.configure(state="normal", text="↻ SINCRONIZAR CACHÉ")
+        self.btn_escanear.configure(state="normal")
 
-    def _ciclar_categoria_seleccionada(self, _event=None) -> None:
-        plugin = self._obtener_seleccion_plugin()
-        if not plugin:
+    def _exportar_txt(self) -> None:
+        if not self.plugins_filtrados:
+            messagebox.showinfo("RHAM SCAN VST", "No hay plugins en la vista actual para exportar.")
             return
-        claves = [c for c, _ in CATEGORIAS if c != "TODO"]
-        actual = plugin.get("categoria", "OTRO")
-        idx = claves.index(actual) if actual in claves else len(claves) - 1
-        plugin["categoria"] = claves[(idx + 1) % len(claves)]
-        self._guardar_catalogo()
-        self._refrescar_vista()
-
-    def _refrescar_vista(self) -> None:
-        online = self._tiene_conexion()
-        if online:
-            self.lbl_estado_red.config(text="● ONLINE", fg=PALETA["cian"])
-        else:
-            self.lbl_estado_red.config(text="○ OFFLINE", fg=PALETA["ambar"])
-
-        modo_auto = (not self.solo_local) and (not self.bypass_red)
-        self.btn_auto_cache.config(
-            fg=PALETA["cian"] if modo_auto else PALETA["texto_tenue"],
-            bg=PALETA["chasis_oscuro"] if modo_auto else PALETA["panel"],
-        )
-        self.btn_solo_local.config(
-            fg=PALETA["cian"] if self.solo_local else PALETA["texto"],
-            bg=PALETA["chasis_oscuro"] if self.solo_local else PALETA["panel"],
-        )
-        self.btn_bypass.config(
-            text="BYPASS RED: ON" if self.bypass_red else "BYPASS RED: OFF",
-            fg=PALETA["cian"] if self.bypass_red else PALETA["ambar"],
-        )
-
-        conteos_cat = {c: 0 for c, _ in CATEGORIAS if c != "TODO"}
-        fabricantes = set()
-        cache_ok = 0
-
-        for p in self.plugins:
-            existe = self._miniatura_existe(p)
-            p["miniatura_ok"] = existe
-            if existe:
-                cache_ok += 1
-            cat = p.get("categoria", "OTRO")
-            if cat not in conteos_cat:
-                cat = "OTRO"
-            conteos_cat[cat] += 1
-            if p.get("fabricante"):
-                fabricantes.add(p["fabricante"])
-
-        total = len(self.plugins)
-        self.lbl_cache.config(text=f"{cache_ok} / {total} CACHÉ")
-
-        for clave, btn in self.botones_cat.items():
-            activa = clave == self.categoria_activa
-            if clave == "TODO":
-                btn.config(
-                    text=f"TODO ({total})",
-                    bg=PALETA["chasis_oscuro"] if activa else PALETA["panel"],
-                    fg=PALETA["cian"] if activa else PALETA["texto"],
-                )
-            else:
-                cnt = conteos_cat.get(clave, 0)
-                btn.config(
-                    text=f"{clave} ({cnt})",
-                    bg=PALETA["chasis_oscuro"] if activa else PALETA["panel"],
-                    fg=PALETA["cian"] if activa else PALETA["texto"],
-                )
-
-        valores_fab = ["TODO"] + sorted(fabricantes, key=str.lower)
-        actual_fab = self.combo_fabricante.get()
-        self.combo_fabricante.config(values=valores_fab)
-        if actual_fab not in valores_fab:
-            self.combo_fabricante.set("TODO")
-
-        consulta = self.var_busqueda.get().strip().lower()
-        fmt_sel = self.combo_formato.get()
-        arq_sel = self.combo_arq.get()
-        fab_sel = self.combo_fabricante.get()
-        solo_fav = self.var_favoritos.get()
-
-        filtrados = []
-        for p in self.plugins:
-            cat = p.get("categoria", "OTRO")
-            if self.categoria_activa != "TODO" and cat != self.categoria_activa:
-                continue
-            if fmt_sel != "TODO" and p.get("formato") != fmt_sel:
-                continue
-            if arq_sel != "TODO" and p.get("arquitectura") != arq_sel:
-                continue
-            if fab_sel != "TODO" and p.get("fabricante") != fab_sel:
-                continue
-            if solo_fav and not p.get("favorito"):
-                continue
-            if consulta:
-                bloque = f"{p.get('nombre', '')} {p.get('fabricante', '')} {p.get('ruta', '')} {cat}".lower()
-                if consulta not in bloque:
-                    continue
-            filtrados.append(p)
-
-        self.lbl_resumen_cat.config(
-            text=f"CATÁLOGO · {len(filtrados)} MOSTRADOS / {total} DETECTADOS · {cache_ok} EN CACHÉ LOCAL"
-        )
-
-        for item in self.tabla.get_children():
-            self.tabla.delete(item)
-
-        for p in filtrados:
-            if p.get("miniatura_ok"):
-                estado_mini = "Caché local OK"
-            elif online:
-                estado_mini = "Sin miniatura (pendiente)"
-            else:
-                estado_mini = "Imagen no disponible"
-
-            self.tabla.insert(
-                "",
-                "end",
-                values=(
-                    p.get("nombre", ""),
-                    p.get("fabricante", ""),
-                    p.get("categoria", "OTRO"),
-                    p.get("formato", "VST3"),
-                    p.get("arquitectura", "64-bit"),
-                    estado_mini,
-                    "★" if p.get("favorito") else "",
-                ),
-            )
-
-    def exportar_txt(self) -> None:
-        if not self.plugins:
-            messagebox.showinfo("RHAM SCAN VST", "No hay plugins catalogados para exportar.")
-            return
-
         destino = filedialog.asksaveasfilename(
+            title="Exportar inventario VST a TXT",
+            initialdir=self.base_dir,
+            initialfile="inventario_vst_rham.txt",
             defaultextension=".txt",
-            initialfile="RHAM_SCAN_VST_Inventario.txt",
-            filetypes=[("Archivo de texto", "*.txt")],
+            filetypes=[("Archivo de texto", "*.txt"), ("Todos los archivos", "*.*")],
         )
         if not destino:
             return
+        try:
+            lineas = [
+                "RHAM SCAN VST v1.1 - INVENTARIO DE PLUGINS",
+                f"Fecha: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+                f"Total listados: {len(self.plugins_filtrados)}",
+                "-" * 72,
+            ]
+            for p in self.plugins_filtrados:
+                fav = "[FAV] " if p.get("favorito") else ""
+                lineas.append(
+                    f"{fav}{p.get('nombre', '')} | {p.get('fabricante', 'Desconocido')} | "
+                    f"{p.get('categoria', 'OTRO')} | {p.get('formato', '')} ({p.get('arquitectura', '')}) | "
+                    f"{p.get('ruta', '')}"
+                )
+            with open(destino, "w", encoding="utf-8") as f:
+                f.write("\n".join(lineas) + "\n")
+            messagebox.showinfo("RHAM SCAN VST", "Inventario exportado correctamente.")
+        except Exception as exc:
+            messagebox.showerror("Error al exportar", str(exc))
 
-        ancho = 80
-        linea_eq = "=" * ancho
-        linea_guion = "-" * ancho
-
-        total = len(self.plugins)
-        cache_ok = sum(1 for p in self.plugins if self._miniatura_existe(p))
-        pendientes = total - cache_ok
-        fecha_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        so_info = f"{platform.system()} 10/11 ({platform.machine() or 'x64'})"
-
-        etiquetas_cat = dict(CATEGORIAS)
-        agrupado: dict[str, list[dict]] = {}
-        for p in self.plugins:
-            clave = (p.get("categoria") or "OTRO").upper()
-            titulo_cat = etiquetas_cat.get(clave, clave)
-            agrupado.setdefault(titulo_cat, []).append(p)
-
-        max_nom = max([len(p.get("nombre", "")) for p in self.plugins] + [12])
-        max_fab = max([len(p.get("fabricante", "")) for p in self.plugins] + [12])
-
-        lineas = [
-            linea_eq,
-            "RHAM SCAN VST - REPORTE DE INVENTARIO DE PLUGINS".center(ancho),
-            linea_eq,
-            f"Fecha de exportación: {fecha_utc}",
-            f"Total de plugins catalogados: {total}",
-            f"Miniaturas en caché local: {cache_ok} | Miniaturas pendientes (offline): {pendientes}",
-            f"Sistema operativo: {so_info}",
-        ]
-        if self.daw_referencia:
-            lineas.append(f"DAW de referencia: {self.daw_referencia}")
-        lineas.extend([linea_eq, ""])
-
-        for titulo_cat, items in agrupado.items():
-            lineas.append(f"[ {titulo_cat} ] ({len(items)} plugins)")
-            lineas.append(linea_guion)
-            for item in items:
-                nom = item.get("nombre", "Desconocido").ljust(max_nom)
-                fab = item.get("fabricante", "Desconocido").ljust(max_fab)
-                fmt = item.get("formato", "VST3")
-                arq = item.get("arquitectura", "64-bit")
-                mini = "[Miniatura: OK]" if self._miniatura_existe(item) else "[Miniatura: Pendiente]"
-                lineas.append(f"- {nom} | {fab} | {fmt} ({arq}) | {mini}")
-            lineas.append("")
-
-        lineas.append(linea_eq)
-        lineas.append("Fin del reporte - Generado por RHAM SCAN VST v1.0")
-        lineas.append(linea_eq)
-
-        with open(destino, "w", encoding="utf-8") as f:
-            f.write("\n".join(lineas))
-
-        messagebox.showinfo("RHAM SCAN VST", f"Inventario exportado en:\n{destino}")
+    def _al_cerrar(self) -> None:
+        self._guardar_catalogo()
+        self.root.destroy()
 
 
 def main() -> None:
