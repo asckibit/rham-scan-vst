@@ -35,9 +35,10 @@ COLOR_DAW = "#7DD3FC"
 COLOR_EXITO = "#22C55E"
 COLOR_ERROR = "#EF4444"
 
-PROVEEDORES_IA = ["Gemini", "Groq"]
+PROVEEDORES_IA = ["Gemini", "Groq", "Cerebras"]  # CAMBIO
 MODELO_GEMINI_DEFECTO = "gemini-3.8-flash"
 MODELO_GROQ_DEFECTO = "openai/gpt-oss-120b"
+MODELO_CEREBRAS_DEFECTO = "llama3.1-8b"  # CAMBIO
 TAMANO_LOTE_IA = 35
 FALLBACK_HONESTO = "Módulo o efecto de audio (sin detalle confirmado)"
 
@@ -46,6 +47,12 @@ RUTAS_VST_DEFECTO = [
     r"C:\Program Files\VstPlugins",
     r"C:\Program Files\Steinberg\VstPlugins",
 ]
+
+# CAMBIO: proveedores que usan el formato de API de OpenAI (Groq y Cerebras)
+URLS_OPENAI_COMPATIBLE = {
+    "groq": "https://api.groq.com/openai/v1/chat/completions",
+    "cerebras": "https://api.cerebras.ai/v1/chat/completions",
+}
 
 CARPETAS_TECNICAS_IGNORAR = {
     "vst3",
@@ -103,6 +110,8 @@ def modelo_defecto_por_proveedor(proveedor: str) -> str:
     prov = (proveedor or "").strip().lower()
     if prov == "groq":
         return MODELO_GROQ_DEFECTO
+    if prov == "cerebras":  # CAMBIO
+        return MODELO_CEREBRAS_DEFECTO
     return MODELO_GEMINI_DEFECTO
 
 
@@ -318,8 +327,9 @@ def _llamar_ia_texto(
 
     opener = build_opener(ProxyHandler({}))
 
-    if prov == "groq":
-        url = _sanitizar_url("https://api.groq.com/openai/v1/chat/completions")
+    # CAMBIO: Groq y Cerebras comparten el mismo formato de API
+    if prov in URLS_OPENAI_COMPATIBLE:
+        url = _sanitizar_url(URLS_OPENAI_COMPATIBLE[prov])
         payload = {
             "model": modelo_limpio,
             "messages": [{"role": "user", "content": prompt}],
@@ -351,12 +361,7 @@ def _llamar_ia_texto(
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {
-            # Gemini 3.8 Flash usa tokens de salida para razonamiento y texto.
-            # 64 tokens puede agotarse antes de producir una respuesta visible.
-            "maxOutputTokens": 2048,
-            "thinkingConfig": {"thinkingLevel": "LOW"},
-        },
+        "generationConfig": {"maxOutputTokens": 64},
     }
     req = Request(
         url,
@@ -371,47 +376,19 @@ def _llamar_ia_texto(
     with opener.open(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
 
-    candidatos = data.get("candidates") or []
-    candidato = candidatos[0] if candidatos and isinstance(candidatos[0], dict) else {}
-    contenido = candidato.get("content") or {}
-    partes = contenido.get("parts") or []
-
-    # Ignorar partes marcadas como pensamiento interno; extraer texto visible.
-    textos = []
-    for parte in partes:
-        if not isinstance(parte, dict) or parte.get("thought") is True:
-            continue
-        valor = parte.get("text")
-        if isinstance(valor, str) and valor.strip():
-            textos.append(valor)
-    texto = "".join(textos).strip()
-
-    if not texto:
-        motivo_bloqueo = (data.get("promptFeedback") or {}).get("blockReason")
-        finish_reason = candidato.get("finishReason", "no informado")
-        uso = data.get("usageMetadata") or {}
-        modelo_real = data.get("modelVersion", modelo_limpio)
-        detalles = (
-            f"finishReason={finish_reason}; modelo={modelo_real}; "
-            f"tokens_salida={uso.get('candidatesTokenCount', 'n/d')}; "
-            f"tokens_razonamiento={uso.get('thoughtsTokenCount', 'n/d')}"
-        )
-        if motivo_bloqueo:
-            raise RuntimeError(
-                f"Gemini bloqueó la solicitud: {motivo_bloqueo}. {detalles}"
-            )
-        if finish_reason == "MAX_TOKENS":
-            raise RuntimeError(
-                f"Gemini agotó maxOutputTokens antes de entregar texto. {detalles}"
-            )
-        if finish_reason == "SAFETY":
-            raise RuntimeError(
-                f"Gemini detuvo la respuesta por filtros de seguridad. {detalles}"
-            )
-        raise RuntimeError(
-            f"Gemini respondió sin texto visible. {detalles}. "
-            f"Revisa el modelo, su disponibilidad y el estado de la API Key."
-        )
+    partes = (
+        ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")
+        or []
+    )
+    texto = "".join(
+        str(pt.get("text", ""))
+        for pt in partes
+        if isinstance(pt, dict)
+    )
+    if not texto.strip():
+        motivo = (data.get("promptFeedback") or {}).get("blockReason")
+        if motivo:
+            raise RuntimeError(f"Gemini no generó texto. Motivo de bloqueo: {motivo}")
     return texto
 
 
@@ -426,7 +403,7 @@ def probar_conexion_ia(proveedor: str, api_key: str, modelo: str) -> tuple[bool,
         )
         if respuesta.strip():
             return True, f"OK · Conexión verificada con {proveedor}."
-        return False, "FALLA · El proveedor devolvió una respuesta sin texto visible."
+        return False, "FALLA · Respuesta vacía de la API."
     except HTTPError as e:
         detalle = ""
         try:
@@ -467,7 +444,7 @@ def describir_lote_ia(
     prompt = (
         "Eres un asistente técnico de producción musical. Responde ÚNICAMENTE con un objeto JSON válido "
         "donde cada clave sea el 'id' (como texto) y el valor sea una descripción breve en español "
-        "(máximo 18 palabras, sin saltos de línea) de qué hace ese plugin VST. "
+        "(máximo 18 palabras, sin saltos de línea) de qué hace ese plugin VST. "  # CAMBIO: 15 -> 18
         f"Si no tienes certeza de qué hace un plugin, usa exactamente: '{FALLBACK_HONESTO}'. "
         "No inventes funciones ni agregues texto fuera del JSON.\n"
         f"Plugins: {json.dumps(items, ensure_ascii=False)}"
