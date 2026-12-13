@@ -36,7 +36,7 @@ COLOR_EXITO = "#22C55E"
 COLOR_ERROR = "#EF4444"
 
 PROVEEDORES_IA = ["Groq", "Gemini"]
-MODELO_GEMINI_DEFECTO = "gemini-3.8-flash"
+MODELO_GEMINI_DEFECTO = "gemini-3.5-flash-lite" # modelo anterior "gemini-3.8-flash"
 MODELO_GROQ_DEFECTO = "openai/gpt-oss-120b"
 TAMANO_LOTE_IA = 35
 FALLBACK_HONESTO = "Módulo o efecto de audio (sin detalle confirmado)"
