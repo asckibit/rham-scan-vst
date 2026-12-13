@@ -892,7 +892,7 @@ class RhamScanVstApp:
             top,
             text="RESUMEN IA VST",
             bg="#1E2430",
-            fg=COLOR_DESCRIPCION,
+            fg=COLOR_TEXTO,
             activebackground="#2A3140",
             relief=tk.FLAT,
             font=("Segoe UI", 8, "bold"),
