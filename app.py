@@ -2,10 +2,12 @@ import hashlib
 import json
 import os
 import re
+import sys
 import threading
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -19,7 +21,7 @@ except Exception:
     PIL_DISPONIBLE = False
 
 
-APP_TITULO = "RHAM SCAN VST v1.4"
+APP_TITULO = "RHAM SCAN VST v1.5"
 COLOR_FONDO = "#0E1116"
 COLOR_PANEL = "#15181E"
 COLOR_BORDE = "#262B36"
@@ -27,10 +29,99 @@ COLOR_TEXTO = "#E6EDF3"
 COLOR_MUTED = "#9AA4B2"
 COLOR_ACENTO = "#F97316"
 COLOR_DESCRIPCION = "#d5f711"
+COLOR_EXITO = "#22C55E"
+COLOR_ERROR = "#EF4444"
 
 MODELO_IA_DEFECTO = "gemini-3.8-flash"
 TAMANO_LOTE_IA = 25
 FALLBACK_HONESTO = "Módulo o efecto de audio (sin detalle confirmado)"
+
+RUTAS_VST_DEFECTO = [
+    r"C:\Program Files\Common Files\VST3",
+    r"C:\Program Files\VstPlugins",
+    r"C:\Program Files\Steinberg\VstPlugins",
+]
+
+CARPETAS_TECNICAS_IGNORAR = {
+    "vst3",
+    "vstplugins",
+    "plugins",
+    "common files",
+    "steinberg",
+    "x64",
+    "x86",
+    "x86_64",
+    "x86_64-win",
+    "win64",
+    "win32",
+    "arm64",
+}
+
+
+def obtener_directorio_portable() -> str:
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def detectar_fabricante_limpio(ruta_archivo: str, base_escaneo: str) -> str:
+    carpeta_actual = os.path.dirname(os.path.abspath(ruta_archivo))
+    base_abs = os.path.abspath(base_escaneo) if base_escaneo else ""
+
+    while carpeta_actual:
+        if base_abs and os.path.normcase(carpeta_actual) == os.path.normcase(base_abs):
+            break
+        nombre_dir = os.path.basename(carpeta_actual).strip()
+        if not nombre_dir or re.match(r"^[A-Za-z]:\\?$", carpeta_actual):
+            break
+        if nombre_dir.lower() not in CARPETAS_TECNICAS_IGNORAR:
+            return nombre_dir
+        padre = os.path.dirname(carpeta_actual)
+        if padre == carpeta_actual:
+            break
+        carpeta_actual = padre
+
+    return "Desconocido"
+
+
+def categorizar_plugin_auto(nombre: str, fabricante: str, ruta: str = "") -> str:
+    texto = f"{nombre} {fabricante} {ruta}".lower()
+
+    reglas = [
+        ("EQ", [r"\beq\b", r"\bequal", r"\bfilter\b", r"\bfiltros?\b", r"\bnotch\b", r"\bpeq\b", r"\bpro-q\b", r"\b1a equalizer\b"]),
+        ("DYN", [r"\bcomp\b", r"\bcompress", r"\blimit", r"\bgate\b", r"\bexpand", r"\btransient\b", r"\bbittersweet\b", r"\bbrickwall\b", r"\bde-?ess", r"\bduck\b"]),
+        ("SPACE", [r"\breverb\b", r"\bdelay\b", r"\becho\b", r"\bvalhalla\b", r"\bplate\b", r"\bhall\b", r"\broom\b", r"\bping\s*pong\b"]),
+        ("MOD", [r"\bchorus\b", r"\bflanger\b", r"\bphaser\b", r"\bvibrato\b", r"\btremolo\b", r"\brotary\b", r"\bautopan\b", r"\bauto-?pan\b", r"\bmod\b"]),
+        ("SAT", [r"\bsaturat", r"\bdistort", r"\boverdrive\b", r"\bfuzz\b", r"\bdrive\b", r"\bcrunch\b", r"\btape\b", r"\bclip\b", r"\bwave ?shaper\b", r"\bbytewrecker\b"]),
+        ("SYNTH", [r"\bsynth\b", r"\bbass\b", r"\bsub\b", r"\b303\b", r"\babsynth\b", r"\bserum\b", r"\bdiva\b", r"\bpiano\b", r"\bkeys\b", r"\borgan\b", r"\bpad\b", r"\blead\b", r"\barp\b", r"\bdrum\b", r"\bbattery\b", r"\bezbass\b", r"\bmontage\b", r"\bvst ?instrument\b"]),
+        ("UTIL", [r"\bmeter\b", r"\banalyzer\b", r"\btuner\b", r"\bgain\b", r"\butility\b", r"\bmono\b", r"\bstereo\b", r"\bscope\b", r"\bwaveshell\b"]),
+    ]
+
+    for categoria, patrones in reglas:
+        for pat in patrones:
+            if re.search(pat, texto):
+                return categoria
+    return "OTRO"
+
+
+def regla_local_descripcion(plugin: dict) -> str:
+    cat = str(plugin.get("categoria") or "").strip().upper()
+    fmt = str(plugin.get("formato") or "").strip()
+    mapa_cat = {
+        "EQ": "Ecualizador de audio para modelar frecuencias y balance tonal.",
+        "DYN": "Procesador dinámico (compresor, limitador o puerta) para control de transientes y nivel.",
+        "SPACE": "Efecto espacial (reverb o delay) para profundidad y ambientación.",
+        "MOD": "Efecto de modulación para movimiento, amplitud o carácter estéreo.",
+        "SAT": "Procesador de saturación o distorsión para armónicos y calidez.",
+        "SYNTH": "Sintetizador o instrumento virtual para generación de sonidos y melodías.",
+        "UTIL": "Utilidad de mezcla, medición o control de señal.",
+        "OTRO": "Módulo o efecto de audio de sesión.",
+    }
+    if cat in mapa_cat:
+        return mapa_cat[cat]
+    if fmt:
+        return f"Plugin {fmt} para procesamiento o generación de audio en sesión."
+    return FALLBACK_HONESTO
 
 
 def _extraer_json_objeto(texto: str) -> dict:
@@ -56,30 +147,93 @@ def _extraer_json_objeto(texto: str) -> dict:
         return {}
 
 
-def regla_local_descripcion(plugin: dict) -> str:
-    cat = str(plugin.get("categoria") or "").strip().upper()
-    fmt = str(plugin.get("formato") or "").strip()
-    mapa_cat = {
-        "EQ": "Ecualizador de audio para modelar frecuencias y balance tonal.",
-        "DYN": "Procesador dinámico (compresor, limitador o puerta) para control de transientes y nivel.",
-        "SPACE": "Efecto espacial (reverb o delay) para profundidad y ambientación.",
-        "MOD": "Efecto de modulación para movimiento, amplitud o carácter estéreo.",
-        "SAT": "Procesador de saturación o distorsión para armónicos y calidez.",
-        "SYNTH": "Sintetizador o instrumento virtual para generación de sonidos y melodías.",
-        "UTIL": "Utilidad de mezcla, medición o control de señal.",
+def _llamar_ia_texto(prompt: str, api_key: str, modelo: str, timeout: int = 25) -> str:
+    api_key = (api_key or "").strip()
+    modelo = (modelo or MODELO_IA_DEFECTO).strip()
+    if not api_key:
+        raise ValueError("Falta la API Key.")
+    if not modelo:
+        raise ValueError("Falta el nombre del modelo.")
+
+    modelo_limpio = modelo.removeprefix("models/").strip()
+    es_estilo_openai = (
+        "/" in modelo_limpio
+        or modelo_limpio.lower().startswith(("gpt-", "o1", "o3", "deepseek-", "qwen", "llama", "mixtral", "gemma-"))
+        and not modelo_limpio.lower().startswith("gemini")
+    )
+
+    if es_estilo_openai:
+        base_url = (
+            "[https://api.groq.com/openai/v1/chat/completions](https://api.groq.com/openai/v1/chat/completions)"
+            if api_key.startswith("gsk_")
+            else "[https://api.openai.com/v1/chat/completions](https://api.openai.com/v1/chat/completions)"
+        )
+        payload = {
+            "model": modelo_limpio,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.2,
+        }
+        req = Request(
+            base_url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+                "User-Agent": f"{APP_TITULO}/1.0",
+            },
+            method="POST",
+        )
+        with urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        choices = data.get("choices") or []
+        if not choices:
+            return ""
+        msg = (choices[0] or {}).get("message") or {}
+        return str(msg.get("content") or "")
+
+    url = (
+        f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
+        f"{quote(modelo_limpio, safe='')}:generateContent?key={quote(api_key, safe='')}"
+    )
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.2},
     }
-    if cat in mapa_cat:
-        return mapa_cat[cat]
-    if fmt:
-        return f"Plugin {fmt} para procesamiento o generación de audio en sesión."
-    return FALLBACK_HONESTO
+    req = Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": f"{APP_TITULO}/1.0"},
+        method="POST",
+    )
+    with urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    partes = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
+    return "".join(str(pt.get("text", "")) for pt in partes if isinstance(pt, dict))
 
 
-def describir_lote_gemini(
+def probar_conexion_ia(api_key: str, modelo: str) -> tuple[bool, str]:
+    try:
+        respuesta = _llamar_ia_texto(
+            "Responde únicamente con la palabra OK.",
+            api_key=api_key,
+            modelo=modelo,
+            timeout=15,
+        )
+        if respuesta.strip():
+            return True, "OK · Conexión verificada."
+        return False, "FALLA · Respuesta vacía de la API."
+    except HTTPError as e:
+        return False, f"FALLA · HTTP {e.code}: {e.reason}"
+    except URLError as e:
+        return False, f"FALLA · Red: {e.reason}"
+    except Exception as e:
+        return False, f"FALLA · {e}"
+
+
+def describir_lote_ia(
     lote_plugins: list[dict],
     api_key: str,
     modelo: str = MODELO_IA_DEFECTO,
-    app_titulo: str = APP_TITULO,
 ) -> dict[str, str]:
     api_key = (api_key or "").strip()
     modelo = (modelo or MODELO_IA_DEFECTO).strip()
@@ -106,27 +260,7 @@ def describir_lote_gemini(
         f"Plugins: {json.dumps(items, ensure_ascii=False)}"
     )
 
-    url = (
-        f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
-        f"{quote(modelo, safe='')}:generateContent?key={quote(api_key, safe='')}"
-    )
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.2},
-    }
-
-    req = Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": f"{app_titulo}/1.0"},
-        method="POST",
-    )
-
-    with urlopen(req, timeout=25) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-
-    partes = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
-    texto_resp = "".join(str(pt.get("text", "")) for pt in partes if isinstance(pt, dict))
+    texto_resp = _llamar_ia_texto(prompt, api_key=api_key, modelo=modelo, timeout=25)
     mapa_id = _extraer_json_objeto(texto_resp)
 
     resultado: dict[str, str] = {}
@@ -139,17 +273,27 @@ def describir_lote_gemini(
     return resultado
 
 
-def _http_get_json(url: str, app_titulo: str = APP_TITULO, timeout: int = 10) -> dict:
-    req = Request(url, headers={"User-Agent": f"{app_titulo} (open-catalog-lookup)"})
+def _http_get_json(url: str, timeout: int = 8) -> dict:
+    req = Request(
+        url,
+        headers={
+            "User-Agent": f"{APP_TITULO}/1.5 ([https://github.com/rham-scan-vst](https://github.com/rham-scan-vst); open-catalog-lookup)",
+            "Accept": "application/json",
+        },
+    )
     with urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def buscar_y_descargar_miniatura(
-    plugin: dict,
-    dest_dir: str,
-    app_titulo: str = APP_TITULO,
-) -> str:
+def _es_candidato_relevante(titulo_o_url: str, nombre_plugin: str) -> bool:
+    palabras = [w for w in re.findall(r"[a-z0-9]{3,}", nombre_plugin.lower()) if w not in {"vst", "vst3", "x64", "x86", "win"}]
+    if not palabras:
+        return True
+    objetivo = (titulo_o_url or "").lower()
+    return any(w in objetivo for w in palabras)
+
+
+def buscar_y_descargar_miniatura(plugin: dict, dest_dir: str) -> str:
     if not PIL_DISPONIBLE:
         return ""
     os.makedirs(dest_dir, exist_ok=True)
@@ -176,52 +320,79 @@ def buscar_y_descargar_miniatura(
 
     candidatos_url: list[str] = []
 
+    # 1) Openverse (con filtro básico de relevancia y tamaño)
     try:
         ov_url = f"[https://api.openverse.org/v1/images/?q=](https://api.openverse.org/v1/images/?q=){quote(query)}&page_size=5"
-        ov_data = _http_get_json(ov_url, app_titulo=app_titulo, timeout=8)
+        ov_data = _http_get_json(ov_url, timeout=8)
         for item in ov_data.get("results") or []:
-            u = item.get("url") or item.get("thumbnail")
-            if isinstance(u, str) and u.startswith("http"):
+            if not isinstance(item, dict):
+                continue
+            ancho = int(item.get("width") or 0)
+            alto = int(item.get("height") or 0)
+            if ancho and alto and (ancho < 80 or alto < 40):
+                continue
+            titulo = str(item.get("title") or "")
+            u = item.get("thumbnail") or item.get("url")
+            if isinstance(u, str) and u.startswith("http") and _es_candidato_relevante(f"{titulo} {u}", nombre):
                 candidatos_url.append(u)
     except Exception:
         pass
 
+    time.sleep(0.6)
+
+    # 2) Wikimedia Commons (respaldo abierto)
     if not candidatos_url:
         try:
             wm_url = (
                 "[https://commons.wikimedia.org/w/api.php?action=query&list=search](https://commons.wikimedia.org/w/api.php?action=query&list=search)"
-                f"&srsearch={quote(query)}&srnamespace=6&format=json&srlimit=5"
+                f"&srsearch={quote(query)}&srnamespace=6&format=json&srlimit=4"
             )
-            wm_data = _http_get_json(wm_url, app_titulo=app_titulo, timeout=8)
+            wm_data = _http_get_json(wm_url, timeout=8)
             for hit in (wm_data.get("query") or {}).get("search") or []:
                 titulo = str(hit.get("title") or "")
-                if not titulo:
+                if not titulo or not _es_candidato_relevante(titulo, nombre):
                     continue
+                time.sleep(0.35)
                 info_url = (
                     "[https://commons.wikimedia.org/w/api.php?action=query](https://commons.wikimedia.org/w/api.php?action=query)"
-                    f"&titles={quote(titulo)}&prop=imageinfo&iiprop=url&format=json"
+                    f"&titles={quote(titulo)}&prop=imageinfo&iiprop=url|size&iiurlwidth=320&format=json"
                 )
-                info_data = _http_get_json(info_url, app_titulo=app_titulo, timeout=8)
+                info_data = _http_get_json(info_url, timeout=8)
                 pages = (info_data.get("query") or {}).get("pages") or {}
                 for page in pages.values():
                     for ii in page.get("imageinfo") or []:
-                        u = ii.get("url")
+                        u = ii.get("thumburl") or ii.get("url")
                         if isinstance(u, str) and u.startswith("http"):
                             candidatos_url.append(u)
         except Exception:
             pass
 
-    for u in candidatos_url[:4]:
+    for u in candidatos_url[:3]:
         tmp_path = salida_png + ".tmp"
         try:
-            req = Request(u, headers={"User-Agent": f"{app_titulo}/1.0"})
+            time.sleep(0.4)
+            req = Request(
+                u,
+                headers={
+                    "User-Agent": f"{APP_TITULO}/1.5 ([https://github.com/rham-scan-vst](https://github.com/rham-scan-vst))",
+                    "Accept": "image/*",
+                },
+            )
             with urlopen(req, timeout=10) as resp:
-                raw = resp.read(5 * 1024 * 1024)
+                ctype = (resp.headers.get("Content-Type") or "").lower()
+                if ctype and not ctype.startswith("image/"):
+                    continue
+                raw = resp.read(4 * 1024 * 1024)
+            if not raw:
+                continue
             with open(tmp_path, "wb") as f:
                 f.write(raw)
             with Image.open(tmp_path) as im:
                 im.verify()
             with Image.open(tmp_path) as im:
+                w, h = im.size
+                if w < 64 or h < 36:
+                    continue
                 rgb = im.convert("RGB")
                 rgb.thumbnail((320, 200))
                 rgb.save(salida_png, format="PNG")
@@ -246,12 +417,12 @@ class RhamScanVstApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title(APP_TITULO)
-        self.root.geometry("1160x720")
-        self.root.minsize(920, 580)
+        self.root.geometry("1180x730")
+        self.root.minsize(940, 580)
         self.root.configure(bg=COLOR_FONDO)
 
-        self.base_dir = os.path.dirname(os.path.abspath(__file__))
-        self.datos_dir = os.path.join(self.base_dir, "datos")
+        self.portable_dir = obtener_directorio_portable()
+        self.datos_dir = os.path.join(self.portable_dir, "datos")
         self.miniaturas_dir = os.path.join(self.datos_dir, "miniaturas")
         self.catalogo_path = os.path.join(self.datos_dir, "catalogo.json")
         self.config_path = os.path.join(self.datos_dir, "config_ia.json")
@@ -259,13 +430,18 @@ class RhamScanVstApp:
         os.makedirs(self.datos_dir, exist_ok=True)
         os.makedirs(self.miniaturas_dir, exist_ok=True)
 
-        self.config_ia = self._cargar_config_ia()
+        self.config_data = self._cargar_configuracion()
+        self._aplicar_carpeta_miniaturas()
+
         self.plugins: list[dict] = []
         self.plugins_visibles: list[dict] = []
         self.ruta_a_plugin: dict[str, dict] = {}
         self.plugin_seleccionado: dict | None = None
         self._photo_cache = None
         self._ocupado = False
+
+        self.columna_orden = "plugin"
+        self.orden_ascendente = True
 
         self.var_busqueda = tk.StringVar()
         self.var_cat_filtro = tk.StringVar(value="TODAS")
@@ -280,15 +456,51 @@ class RhamScanVstApp:
 
         self._construir_ui()
         self._cargar_catalogo()
+        if not os.path.isfile(self.catalogo_path):
+            self._guardar_catalogo()
         self._refrescar_tabla()
 
-    def _cargar_config_ia(self) -> dict:
-        cfg = {"api_key_ia": "", "modelo_ia": MODELO_IA_DEFECTO}
+        if self.config_data.get("escanear_al_iniciar"):
+            self.root.after(200, lambda: self._escanear_rutas_configuradas(silencioso=True))
+        if self.config_data.get("sincronizar_miniaturas_al_iniciar") and not self.var_bypass_red.get():
+            self.root.after(450, lambda: self._sincronizar_miniaturas_auto(silencioso=True))
+
+    def _aplicar_carpeta_miniaturas(self):
+        ruta_cfg = str(self.config_data.get("carpeta_miniaturas") or "").strip()
+        if not ruta_cfg:
+            ruta_cfg = os.path.join(self.datos_dir, "miniaturas")
+        elif not os.path.isabs(ruta_cfg):
+            ruta_cfg = os.path.join(self.portable_dir, ruta_cfg)
+        self.miniaturas_dir = ruta_cfg
+        self.config_data["carpeta_miniaturas"] = self.miniaturas_dir
+        os.makedirs(self.miniaturas_dir, exist_ok=True)
+
+    def _cargar_configuracion(self) -> dict:
+        cfg = {
+            "rutas_escaneo": list(RUTAS_VST_DEFECTO),
+            "carpeta_miniaturas": os.path.join(self.datos_dir, "miniaturas"),
+            "daw_referencia": "ABLETON LIVE 12",
+            "escanear_al_iniciar": False,
+            "sincronizar_miniaturas_al_iniciar": False,
+            "api_key_ia": "",
+            "modelo_ia": MODELO_IA_DEFECTO,
+        }
         if os.path.isfile(self.config_path):
             try:
                 with open(self.config_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                 if isinstance(data, dict):
+                    rutas = data.get("rutas_escaneo")
+                    if isinstance(rutas, list) and rutas:
+                        cfg["rutas_escaneo"] = [str(r).strip() for r in rutas if str(r).strip()]
+                    if str(data.get("carpeta_miniaturas") or "").strip():
+                        cfg["carpeta_miniaturas"] = str(data.get("carpeta_miniaturas")).strip()
+                    if "daw_referencia" in data:
+                        cfg["daw_referencia"] = str(data.get("daw_referencia") or "")
+                    cfg["escanear_al_iniciar"] = bool(data.get("escanear_al_iniciar", False))
+                    cfg["sincronizar_miniaturas_al_iniciar"] = bool(
+                        data.get("sincronizar_miniaturas_al_iniciar", False)
+                    )
                     cfg["api_key_ia"] = str(data.get("api_key_ia") or "").strip()
                     cfg["modelo_ia"] = (
                         str(data.get("modelo_ia") or MODELO_IA_DEFECTO).strip() or MODELO_IA_DEFECTO
@@ -297,9 +509,10 @@ class RhamScanVstApp:
                 pass
         return cfg
 
-    def _guardar_config_ia(self):
+    def _guardar_configuracion(self):
+        os.makedirs(self.datos_dir, exist_ok=True)
         with open(self.config_path, "w", encoding="utf-8") as f:
-            json.dump(self.config_ia, f, ensure_ascii=False, indent=2)
+            json.dump(self.config_data, f, ensure_ascii=False, indent=2)
 
     def _cargar_catalogo(self):
         self.plugins = []
@@ -315,17 +528,26 @@ class RhamScanVstApp:
             for p in items:
                 if not isinstance(p, dict):
                     continue
+                nombre = str(p.get("nombre") or "Plugin sin nombre")
+                fabricante = str(p.get("fabricante") or "Desconocido")
+                ruta = str(p.get("ruta") or "")
+                cat = str(p.get("categoria") or "").strip().upper()
+                if not cat or cat == "AUTO":
+                    cat = categorizar_plugin_auto(nombre, fabricante, ruta)
+
                 item = {
-                    "nombre": str(p.get("nombre") or "Plugin sin nombre"),
-                    "fabricante": str(p.get("fabricante") or "Desconocido"),
-                    "categoria": str(p.get("categoria") or "AUTO"),
+                    "nombre": nombre,
+                    "fabricante": fabricante,
+                    "categoria": cat,
                     "formato": str(p.get("formato") or "VST3"),
                     "arquitectura": str(p.get("arquitectura") or "64-bit"),
-                    "ruta": str(p.get("ruta") or ""),
+                    "ruta": ruta,
                     "favorito": bool(p.get("favorito", False)),
                     "miniatura": str(p.get("miniatura") or ""),
                     "descripcion": str(p.get("descripcion") or ""),
                 }
+                if not item["descripcion"]:
+                    item["descripcion"] = regla_local_descripcion(item)
                 self.plugins.append(item)
                 clave = item["ruta"] or item["nombre"]
                 self.ruta_a_plugin[clave] = item
@@ -334,7 +556,7 @@ class RhamScanVstApp:
 
     def _guardar_catalogo(self):
         os.makedirs(self.datos_dir, exist_ok=True)
-        payload = {"version": "1.4", "plugins": self.plugins}
+        payload = {"version": "1.5", "plugins": self.plugins}
         with open(self.catalogo_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
 
@@ -363,12 +585,12 @@ class RhamScanVstApp:
             font=("Segoe UI", 9, "bold"),
             padx=10,
             pady=4,
-            command=self._escanear_carpeta,
+            command=lambda: self._escanear_rutas_configuradas(silencioso=False),
         ).pack(side=tk.LEFT, padx=(14, 6))
 
         tk.Button(
             top,
-            text="DESC. IA (LOTES 25)",
+            text="RESUMEN IA VST",
             bg="#1E2430",
             fg=COLOR_DESCRIPCION,
             activebackground="#2A3140",
@@ -389,7 +611,7 @@ class RhamScanVstApp:
             font=("Segoe UI", 9, "bold"),
             padx=10,
             pady=4,
-            command=self._sincronizar_miniaturas_auto,
+            command=lambda: self._sincronizar_miniaturas_auto(silencioso=False),
         ).pack(side=tk.LEFT, padx=4)
 
         tk.Button(
@@ -468,10 +690,10 @@ class RhamScanVstApp:
 
         cols = ("plugin", "fabricante", "categoria", "formato")
         self.tabla = ttk.Treeview(tabla_frame, columns=cols, show="headings", style="Rham.Treeview")
-        self.tabla.heading("plugin", text="PLUGIN VST")
-        self.tabla.heading("fabricante", text="FABRICANTE")
-        self.tabla.heading("categoria", text="CATEGORÍA")
-        self.tabla.heading("formato", text="FORMATO")
+        self.tabla.heading("plugin", text="PLUGIN VST ▲", command=lambda: self._ordenar_por_columna("plugin"))
+        self.tabla.heading("fabricante", text="FABRICANTE", command=lambda: self._ordenar_por_columna("fabricante"))
+        self.tabla.heading("categoria", text="CATEGORÍA", command=lambda: self._ordenar_por_columna("categoria"))
+        self.tabla.heading("formato", text="FORMATO", command=lambda: self._ordenar_por_columna("formato"))
 
         self.tabla.column("plugin", width=260, anchor=tk.W)
         self.tabla.column("fabricante", width=170, anchor=tk.W)
@@ -655,6 +877,25 @@ class RhamScanVstApp:
             font=("Segoe UI", 9),
         ).pack(side=tk.RIGHT)
 
+    def _ordenar_por_columna(self, col: str):
+        if self.columna_orden == col:
+            self.orden_ascendente = not self.orden_ascendente
+        else:
+            self.columna_orden = col
+            self.orden_ascendente = True
+
+        titulos_base = {
+            "plugin": "PLUGIN VST",
+            "fabricante": "FABRICANTE",
+            "categoria": "CATEGORÍA",
+            "formato": "FORMATO",
+        }
+        flecha = " ▲" if self.orden_ascendente else " ▼"
+        for k, texto_base in titulos_base.items():
+            self.tabla.heading(k, text=f"{texto_base}{flecha}" if k == col else texto_base)
+
+        self._refrescar_tabla()
+
     def _refrescar_tabla(self):
         texto = self.var_busqueda.get().strip().lower()
         cat_filtro = self.var_cat_filtro.get()
@@ -678,6 +919,15 @@ class RhamScanVstApp:
                     continue
             filtrados.append(p)
 
+        clave_mapa = {
+            "plugin": lambda x: str(x.get("nombre") or "").lower(),
+            "fabricante": lambda x: str(x.get("fabricante") or "").lower(),
+            "categoria": lambda x: str(x.get("categoria") or "").lower(),
+            "formato": lambda x: str(x.get("formato") or "").lower(),
+        }
+        key_fn = clave_mapa.get(self.columna_orden, clave_mapa["plugin"])
+        filtrados.sort(key=key_fn, reverse=not self.orden_ascendente)
+
         self.plugins_visibles = filtrados
         self.tabla.delete(*self.tabla.get_children())
         for idx, p in enumerate(filtrados):
@@ -690,7 +940,7 @@ class RhamScanVstApp:
                 values=(
                     nombre_mostrar,
                     p.get("fabricante", "Desconocido"),
-                    p.get("categoria", "AUTO"),
+                    p.get("categoria", "OTRO"),
                     p.get("formato", "VST3"),
                 ),
             )
@@ -725,7 +975,7 @@ class RhamScanVstApp:
         arq = plugin.get("arquitectura") or "64-bit"
         self.lbl_det_meta.config(text=f"Formato: {fmt} · Arq: {arq}")
 
-        self.var_categoria_det.set(plugin.get("categoria") or "AUTO")
+        self.var_categoria_det.set(plugin.get("categoria") or "OTRO")
         self.btn_fav.config(text="★ EN FAVORITOS" if plugin.get("favorito") else "☆ MARCAR FAVORITO")
         self.lbl_det_ruta.config(text=plugin.get("ruta") or "")
         self._cargar_imagen_preview(plugin.get("miniatura") or "")
@@ -759,48 +1009,55 @@ class RhamScanVstApp:
         self._guardar_catalogo()
         self._refrescar_tabla()
 
-    def _escanear_carpeta(self):
+    def _escanear_rutas_configuradas(self, silencioso: bool = False):
         if self._ocupado:
             return
-        carpeta = filedialog.askdirectory(title="Seleccionar carpeta de plugins VST")
-        if not carpeta:
+        rutas = list(self.config_data.get("rutas_escaneo") or RUTAS_VST_DEFECTO)
+        rutas_existentes = [r for r in rutas if r and os.path.isdir(r)]
+
+        if not rutas_existentes:
+            self._guardar_catalogo()
+            self._refrescar_tabla()
+            msg = "No se encontraron carpetas VST existentes en las rutas configuradas."
+            self.var_estado.set(msg)
+            if not silencioso:
+                messagebox.showinfo(APP_TITULO, msg)
             return
 
         nuevos = 0
-        for root_dir, _dirs, files in os.walk(carpeta):
-            for fname in files:
-                low = fname.lower()
-                if low.endswith(".vst3") or low.endswith(".dll"):
-                    ruta_full = os.path.join(root_dir, fname)
-                    if ruta_full in self.ruta_a_plugin:
-                        continue
-                    nombre_base = os.path.splitext(fname)[0]
-                    padre = os.path.basename(root_dir)
-                    fabricante = (
-                        padre
-                        if padre and padre.lower() not in {"vst3", "plugins", "common files"}
-                        else "Desconocido"
-                    )
-                    formato = "VST3" if low.endswith(".vst3") else "VST2"
-                    item = {
-                        "nombre": nombre_base,
-                        "fabricante": fabricante,
-                        "categoria": "AUTO",
-                        "formato": formato,
-                        "arquitectura": "64-bit",
-                        "ruta": ruta_full,
-                        "favorito": False,
-                        "miniatura": "",
-                        "descripcion": "",
-                    }
-                    item["descripcion"] = regla_local_descripcion(item)
-                    self.plugins.append(item)
-                    self.ruta_a_plugin[ruta_full] = item
-                    nuevos += 1
+        for carpeta in rutas_existentes:
+            for root_dir, _dirs, files in os.walk(carpeta):
+                for fname in files:
+                    low = fname.lower()
+                    if low.endswith(".vst3") or low.endswith(".dll"):
+                        ruta_full = os.path.join(root_dir, fname)
+                        if ruta_full in self.ruta_a_plugin:
+                            continue
+                        nombre_base = os.path.splitext(fname)[0]
+                        fabricante = detectar_fabricante_limpio(ruta_full, carpeta)
+                        formato = "VST3" if low.endswith(".vst3") else "VST2"
+                        categoria = categorizar_plugin_auto(nombre_base, fabricante, ruta_full)
+                        item = {
+                            "nombre": nombre_base,
+                            "fabricante": fabricante,
+                            "categoria": categoria,
+                            "formato": formato,
+                            "arquitectura": "64-bit",
+                            "ruta": ruta_full,
+                            "favorito": False,
+                            "miniatura": "",
+                            "descripcion": "",
+                        }
+                        item["descripcion"] = regla_local_descripcion(item)
+                        self.plugins.append(item)
+                        self.ruta_a_plugin[ruta_full] = item
+                        nuevos += 1
 
         self._guardar_catalogo()
         self._refrescar_tabla()
-        self.var_estado.set(f"Escaneo finalizado: {nuevos} plugin(s) nuevo(s) añadido(s).")
+        self.var_estado.set(
+            f"Escaneo completado ({len(rutas_existentes)} ruta(s)): {nuevos} plugin(s) nuevo(s)."
+        )
 
     def _sincronizar_descripciones_lotes(self):
         if self._ocupado:
@@ -809,12 +1066,12 @@ class RhamScanVstApp:
             messagebox.showinfo(APP_TITULO, "BYPASS RED está activo; desactívalo para consultar la API de IA.")
             return
 
-        api_key = self.config_ia.get("api_key_ia", "").strip()
-        modelo = self.config_ia.get("modelo_ia", MODELO_IA_DEFECTO).strip() or MODELO_IA_DEFECTO
+        api_key = str(self.config_data.get("api_key_ia") or "").strip()
+        modelo = str(self.config_data.get("modelo_ia") or MODELO_IA_DEFECTO).strip() or MODELO_IA_DEFECTO
         if not api_key:
             messagebox.showwarning(
                 APP_TITULO,
-                "Configura primero tu API Key gratuita en ⚙ CONFIG para generar descripciones por lotes con IA.",
+                "Configura primero tu API Key y modelo en ⚙ CONFIG para usar RESUMEN IA VST.",
             )
             return
 
@@ -840,11 +1097,11 @@ class RhamScanVstApp:
                     self.root.after(
                         0,
                         lambda a=idx_lote + 1, b=total_lotes: self.var_estado.set(
-                            f"Consultando IA por lotes ({a}/{b})..."
+                            f"RESUMEN IA VST · lote {a}/{b}..."
                         ),
                     )
                     try:
-                        res = describir_lote_gemini(lote, api_key=api_key, modelo=modelo, app_titulo=APP_TITULO)
+                        res = describir_lote_ia(lote, api_key=api_key, modelo=modelo)
                     except Exception as err:
                         self.root.after(
                             0,
@@ -872,25 +1129,30 @@ class RhamScanVstApp:
                     self._refrescar_tabla()
                     if self.plugin_seleccionado:
                         self._mostrar_inspector(self.plugin_seleccionado)
-                    self.var_estado.set(f"Descripciones actualizadas: {actualizados} plugin(s).")
+                    self.var_estado.set(f"RESUMEN IA VST finalizado: {actualizados} actualizado(s).")
 
                 self.root.after(0, finalizar)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _sincronizar_miniaturas_auto(self):
+    def _sincronizar_miniaturas_auto(self, silencioso: bool = False):
         if self._ocupado:
             return
         if self.var_bypass_red.get():
-            messagebox.showinfo(APP_TITULO, "BYPASS RED está activo; desactívalo para descargar miniaturas.")
+            if not silencioso:
+                messagebox.showinfo(APP_TITULO, "BYPASS RED está activo; desactívalo para descargar miniaturas.")
             return
         if not PIL_DISPONIBLE:
-            messagebox.showwarning(APP_TITULO, "Pillow (PIL) no está instalado para validar/guardar miniaturas.")
+            if not silencioso:
+                messagebox.showwarning(APP_TITULO, "Pillow (PIL) no está instalado para validar/guardar miniaturas.")
             return
 
+        os.makedirs(self.miniaturas_dir, exist_ok=True)
         pendientes = [p for p in self.plugins if not str(p.get("miniatura") or "").strip()]
         if not pendientes:
-            messagebox.showinfo(APP_TITULO, "No hay plugins pendientes de miniatura.")
+            self._guardar_catalogo()
+            if not silencioso:
+                messagebox.showinfo(APP_TITULO, "No hay plugins pendientes de miniatura.")
             return
 
         self._ocupado = True
@@ -905,7 +1167,7 @@ class RhamScanVstApp:
                             f"Buscando miniatura ({cur}/{tot}): {nom}"
                         ),
                     )
-                    ruta_img = buscar_y_descargar_miniatura(p, self.miniaturas_dir, app_titulo=APP_TITULO)
+                    ruta_img = buscar_y_descargar_miniatura(p, self.miniaturas_dir)
                     if ruta_img:
                         p["miniatura"] = ruta_img
                         encontradas += 1
@@ -917,77 +1179,338 @@ class RhamScanVstApp:
                     self._guardar_catalogo()
                     if self.plugin_seleccionado:
                         self._mostrar_inspector(self.plugin_seleccionado)
-                    self.var_estado.set(f"Miniaturas auto-cache: {encontradas} encontrada(s) de {len(pendientes)}.")
+                    self.var_estado.set(
+                        f"Miniaturas auto-cache: {encontradas} encontrada(s) de {len(pendientes)}."
+                    )
 
                 self.root.after(0, finalizar)
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _limpiar_miniaturas_huerfanas(self, carpeta_objetivo: str, lbl_resultado: tk.Label):
+        os.makedirs(carpeta_objetivo, exist_ok=True)
+        referenciadas = {
+            os.path.normcase(os.path.abspath(str(p.get("miniatura") or "")))
+            for p in self.plugins
+            if str(p.get("miniatura") or "").strip()
+        }
+        eliminadas = 0
+        try:
+            for fname in os.listdir(carpeta_objetivo):
+                ruta_full = os.path.join(carpeta_objetivo, fname)
+                if os.path.isfile(ruta_full):
+                    if os.path.normcase(os.path.abspath(ruta_full)) not in referenciadas:
+                        try:
+                            os.remove(ruta_full)
+                            eliminadas += 1
+                        except Exception:
+                            pass
+            lbl_resultado.config(text=f"Huérfanas eliminadas: {eliminadas}", fg=COLOR_EXITO)
+        except Exception as e:
+            lbl_resultado.config(text=f"Error al limpiar: {e}", fg=COLOR_ERROR)
+
     def _abrir_config(self):
         win = tk.Toplevel(self.root)
-        win.title("Configuración IA · RHAM SCAN VST")
-        win.geometry("440x210")
+        win.title(f"{APP_TITULO} - Configuración")
+        win.geometry("680x640")
+        win.minsize(620, 580)
         win.configure(bg=COLOR_PANEL)
         win.transient(self.root)
         win.grab_set()
 
         tk.Label(
             win,
-            text="API Key Gratuita de IA (se guarda localmente)",
+            text="CONFIGURACIÓN DEL PORTABLE",
             bg=COLOR_PANEL,
-            fg=COLOR_ACENTO,
-            font=("Segoe UI", 10, "bold"),
-        ).pack(anchor=tk.W, padx=16, pady=(14, 6))
+            fg="#38BDF8",
+            font=("Segoe UI", 13, "bold"),
+        ).pack(anchor=tk.W, padx=18, pady=(12, 8))
 
-        var_key = tk.StringVar(value=self.config_ia.get("api_key_ia", ""))
+        # 1. Rutas de escaneo VST
+        tk.Label(
+            win,
+            text="Rutas de escaneo VST:",
+            bg=COLOR_PANEL,
+            fg=COLOR_TEXTO,
+            font=("Segoe UI", 9, "bold"),
+        ).pack(anchor=tk.W, padx=18)
+
+        frame_rutas = tk.Frame(win, bg=COLOR_PANEL)
+        frame_rutas.pack(fill=tk.X, padx=18, pady=(4, 10))
+
+        listbox_rutas = tk.Listbox(
+            frame_rutas,
+            bg="#101318",
+            fg=COLOR_TEXTO,
+            selectbackground="#273042",
+            relief=tk.FLAT,
+            height=4,
+            font=("Segoe UI", 9),
+        )
+        listbox_rutas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 8))
+        for r in self.config_data.get("rutas_escaneo") or RUTAS_VST_DEFECTO:
+            listbox_rutas.insert(tk.END, r)
+
+        btns_rutas = tk.Frame(frame_rutas, bg=COLOR_PANEL)
+        btns_rutas.pack(side=tk.RIGHT, fill=tk.Y)
+
+        def anadir_ruta():
+            carpeta = filedialog.askdirectory(parent=win, title="Seleccionar carpeta VST")
+            if carpeta:
+                listbox_rutas.insert(tk.END, carpeta)
+
+        def quitar_ruta():
+            sel = listbox_rutas.curselection()
+            if sel:
+                listbox_rutas.delete(sel[0])
+
+        tk.Button(
+            btns_rutas,
+            text="+ AÑADIR",
+            bg="#1E2430",
+            fg=COLOR_TEXTO,
+            relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"),
+            padx=10,
+            pady=5,
+            command=anadir_ruta,
+        ).pack(fill=tk.X, pady=(0, 4))
+
+        tk.Button(
+            btns_rutas,
+            text="- QUITAR",
+            bg="#1E2430",
+            fg=COLOR_TEXTO,
+            relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"),
+            padx=10,
+            pady=5,
+            command=quitar_ruta,
+        ).pack(fill=tk.X)
+
+        # 2. Carpeta de caché local de miniaturas
+        tk.Label(
+            win,
+            text="Carpeta de caché local de miniaturas:",
+            bg=COLOR_PANEL,
+            fg=COLOR_TEXTO,
+            font=("Segoe UI", 9, "bold"),
+        ).pack(anchor=tk.W, padx=18)
+
+        frame_mini = tk.Frame(win, bg=COLOR_PANEL)
+        frame_mini.pack(fill=tk.X, padx=18, pady=(4, 10))
+
+        var_mini_dir = tk.StringVar(value=str(self.config_data.get("carpeta_miniaturas") or self.miniaturas_dir))
+        tk.Entry(
+            frame_mini,
+            textvariable=var_mini_dir,
+            bg="#101318",
+            fg=COLOR_TEXTO,
+            insertbackground=COLOR_TEXTO,
+            relief=tk.FLAT,
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8), ipady=4)
+
+        def examinar_mini():
+            carpeta = filedialog.askdirectory(parent=win, title="Seleccionar carpeta de miniaturas")
+            if carpeta:
+                var_mini_dir.set(carpeta)
+
+        tk.Button(
+            frame_mini,
+            text="EXAMINAR...",
+            bg="#1E2430",
+            fg=COLOR_TEXTO,
+            relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"),
+            padx=10,
+            pady=4,
+            command=examinar_mini,
+        ).pack(side=tk.RIGHT)
+
+        # 3. DAW de referencia
+        tk.Label(
+            win,
+            text="DAW de referencia (opcional, dejar en blanco para reporte neutral):",
+            bg=COLOR_PANEL,
+            fg=COLOR_TEXTO,
+            font=("Segoe UI", 9, "bold"),
+        ).pack(anchor=tk.W, padx=18)
+
+        var_daw = tk.StringVar(value=str(self.config_data.get("daw_referencia") or ""))
         tk.Entry(
             win,
+            textvariable=var_daw,
+            bg="#101318",
+            fg=COLOR_TEXTO,
+            insertbackground=COLOR_TEXTO,
+            relief=tk.FLAT,
+        ).pack(fill=tk.X, padx=18, pady=(4, 8), ipady=4)
+
+        # 4. API Key y Modelo IA + Botón TEST API
+        frame_ia = tk.Frame(win, bg=COLOR_PANEL)
+        frame_ia.pack(fill=tk.X, padx=18, pady=(2, 8))
+
+        tk.Label(
+            frame_ia,
+            text="API Key IA:",
+            bg=COLOR_PANEL,
+            fg=COLOR_MUTED,
+            font=("Segoe UI", 8, "bold"),
+        ).grid(row=0, column=0, sticky=tk.W)
+
+        var_key = tk.StringVar(value=str(self.config_data.get("api_key_ia") or ""))
+        tk.Entry(
+            frame_ia,
             textvariable=var_key,
             show="*",
             bg="#101318",
             fg=COLOR_TEXTO,
             insertbackground=COLOR_TEXTO,
             relief=tk.FLAT,
-            width=48,
-        ).pack(padx=16, pady=(0, 10), ipady=4)
+            width=30,
+        ).grid(row=1, column=0, sticky=tk.EW, padx=(0, 8), ipady=3)
 
         tk.Label(
-            win,
-            text="Modelo Gemini:",
+            frame_ia,
+            text="Modelo IA:",
             bg=COLOR_PANEL,
             fg=COLOR_MUTED,
-            font=("Segoe UI", 9),
-        ).pack(anchor=tk.W, padx=16)
+            font=("Segoe UI", 8, "bold"),
+        ).grid(row=0, column=1, sticky=tk.W)
 
-        var_mod = tk.StringVar(value=self.config_ia.get("modelo_ia", MODELO_IA_DEFECTO))
+        var_mod = tk.StringVar(value=str(self.config_data.get("modelo_ia") or MODELO_IA_DEFECTO))
         tk.Entry(
-            win,
+            frame_ia,
             textvariable=var_mod,
             bg="#101318",
             fg=COLOR_TEXTO,
             insertbackground=COLOR_TEXTO,
             relief=tk.FLAT,
-            width=48,
-        ).pack(padx=16, pady=(4, 14), ipady=4)
+            width=24,
+        ).grid(row=1, column=1, sticky=tk.EW, padx=(0, 8), ipady=3)
 
-        def guardar():
-            self.config_ia["api_key_ia"] = var_key.get().strip()
-            self.config_ia["modelo_ia"] = var_mod.get().strip() or MODELO_IA_DEFECTO
-            self._guardar_config_ia()
-            self.var_estado.set("Configuración de IA guardada.")
-            win.destroy()
+        lbl_test_estado = tk.Label(
+            frame_ia,
+            text="",
+            bg=COLOR_PANEL,
+            fg=COLOR_MUTED,
+            font=("Segoe UI", 8, "bold"),
+        )
+        lbl_test_estado.grid(row=2, column=0, columnspan=3, sticky=tk.W, pady=(4, 0))
+
+        def ejecutar_test_api():
+            clave_actual = var_key.get().strip()
+            modelo_actual = var_mod.get().strip() or MODELO_IA_DEFECTO
+            lbl_test_estado.config(text="Probando conexión...", fg=COLOR_MUTED)
+            btn_test.config(state=tk.DISABLED)
+
+            def tarea_test():
+                ok, mensaje = probar_conexion_ia(clave_actual, modelo_actual)
+
+                def actualizar_ui():
+                    btn_test.config(state=tk.NORMAL)
+                    lbl_test_estado.config(text=mensaje, fg=COLOR_EXITO if ok else COLOR_ERROR)
+
+                win.after(0, actualizar_ui)
+
+            threading.Thread(target=tarea_test, daemon=True).start()
+
+        btn_test = tk.Button(
+            frame_ia,
+            text="TEST API",
+            bg="#1E2430",
+            fg=COLOR_DESCRIPCION,
+            relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"),
+            padx=10,
+            pady=4,
+            command=ejecutar_test_api,
+        )
+        btn_test.grid(row=1, column=2, sticky=tk.E)
+        frame_ia.columnconfigure(0, weight=1)
+        frame_ia.columnconfigure(1, weight=1)
+
+        # 5. Checkboxes de inicio
+        var_scan_init = tk.BooleanVar(value=bool(self.config_data.get("escanear_al_iniciar", False)))
+        tk.Checkbutton(
+            win,
+            text="Escanear carpetas al iniciar",
+            variable=var_scan_init,
+            bg=COLOR_PANEL,
+            fg=COLOR_TEXTO,
+            selectcolor="#101318",
+            activebackground=COLOR_PANEL,
+            activeforeground=COLOR_TEXTO,
+            font=("Segoe UI", 9),
+        ).pack(anchor=tk.W, padx=18, pady=(2, 2))
+
+        var_mini_init = tk.BooleanVar(
+            value=bool(self.config_data.get("sincronizar_miniaturas_al_iniciar", False))
+        )
+        tk.Checkbutton(
+            win,
+            text="Sincronizar miniaturas pendientes al iniciar (si hay red)",
+            variable=var_mini_init,
+            bg=COLOR_PANEL,
+            fg=COLOR_TEXTO,
+            selectcolor="#101318",
+            activebackground=COLOR_PANEL,
+            activeforeground=COLOR_TEXTO,
+            font=("Segoe UI", 9),
+        ).pack(anchor=tk.W, padx=18, pady=(0, 8))
+
+        # 6. Barra inferior de configuración: LIMPIAR HUÉRFANAS + GUARDAR
+        footer = tk.Frame(win, bg=COLOR_PANEL)
+        footer.pack(fill=tk.X, padx=18, pady=(4, 14))
 
         tk.Button(
-            win,
-            text="GUARDAR CONFIGURACIÓN",
-            bg=COLOR_ACENTO,
-            fg="#111111",
+            footer,
+            text="LIMPIAR HUÉRFANAS",
+            bg="#1E2430",
+            fg=COLOR_DESCRIPCION,
             relief=tk.FLAT,
             font=("Segoe UI", 9, "bold"),
             padx=12,
-            pady=5,
-            command=guardar,
-        ).pack(anchor=tk.E, padx=16)
+            pady=6,
+            command=lambda: self._limpiar_miniaturas_huerfanas(
+                var_mini_dir.get().strip() or self.miniaturas_dir, lbl_test_estado
+            ),
+        ).pack(side=tk.LEFT)
+
+        def guardar_todo():
+            rutas_nuevas = [str(listbox_rutas.get(i)).strip() for i in range(listbox_rutas.size())]
+            rutas_nuevas = [r for r in rutas_nuevas if r]
+            if not rutas_nuevas:
+                rutas_nuevas = list(RUTAS_VST_DEFECTO)
+
+            self.config_data["rutas_escaneo"] = rutas_nuevas
+            self.config_data["carpeta_miniaturas"] = var_mini_dir.get().strip() or os.path.join(
+                self.datos_dir, "miniaturas"
+            )
+            self.config_data["daw_referencia"] = var_daw.get().strip()
+            self.config_data["escanear_al_iniciar"] = bool(var_scan_init.get())
+            self.config_data["sincronizar_miniaturas_al_iniciar"] = bool(var_mini_init.get())
+            self.config_data["api_key_ia"] = var_key.get().strip()
+            self.config_data["modelo_ia"] = var_mod.get().strip() or MODELO_IA_DEFECTO
+
+            self._aplicar_carpeta_miniaturas()
+            self._guardar_configuracion()
+            self._guardar_catalogo()
+            self.var_estado.set("Configuración del portable guardada.")
+            win.destroy()
+
+        tk.Button(
+            footer,
+            text="GUARDAR",
+            bg=COLOR_ACENTO,
+            fg="#111111",
+            activebackground="#FB923C",
+            relief=tk.FLAT,
+            font=("Segoe UI", 9, "bold"),
+            padx=16,
+            pady=6,
+            command=guardar_todo,
+        ).pack(side=tk.RIGHT)
 
 
 def main():
