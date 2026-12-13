@@ -40,7 +40,7 @@ COLOR_ERROR = "#EF4444"
 PROVEEDORES_IA = ["Groq", "Gemini"]
 MODELO_GEMINI_DEFECTO = "gemini-3.8-flash"
 MODELO_GROQ_DEFECTO = "openai/gpt-oss-120b"
-TAMANO_LOTE_IA = 35
+TAMANO_LOTE_IA = 30
 MAX_INTENTOS_IA = 2
 FALLBACK_HONESTO = "Módulo o efecto de audio (sin detalle confirmado)"
 
@@ -363,7 +363,7 @@ def _llamar_ia_texto(
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"maxOutputTokens": 64},
+        "generationConfig": {"temperature": 0.2},
     }
     req = Request(
         url,
@@ -1421,12 +1421,15 @@ class RhamScanVstApp:
             )
             return
 
-        pendientes = [
-            p
-            for p in self.plugins
-            if not self._tiene_info_ia(p, str(p.get("descripcion") or "").strip())
-            and int(p.get("intentos_ia") or 0) < MAX_INTENTOS_IA
-        ]
+        def _pendientes():
+            return [
+                p
+                for p in self.plugins
+                if not self._tiene_info_ia(p, str(p.get("descripcion") or "").strip())
+                and int(p.get("intentos_ia") or 0) < MAX_INTENTOS_IA
+            ]
+
+        pendientes = _pendientes()
         if not pendientes:
             messagebox.showinfo(
                 APP_TITULO,
@@ -1441,55 +1444,45 @@ class RhamScanVstApp:
                 str(p.get("nombre") or "").strip().lower(),
             )
         )
+        lote = pendientes[:TAMANO_LOTE_IA]
 
         self._ocupado = True
+        estado = {"mensaje": ""}
 
         def worker():
-            total_lotes = (len(pendientes) + TAMANO_LOTE_IA - 1) // TAMANO_LOTE_IA
             actualizados = 0
             try:
-                for idx_lote in range(total_lotes):
-                    lote = pendientes[idx_lote * TAMANO_LOTE_IA : (idx_lote + 1) * TAMANO_LOTE_IA]
-                    fab_inicio = lote[0].get("fabricante") or "Desconocido"
-                    fab_fin = lote[-1].get("fabricante") or "Desconocido"
-                    self.root.after(
-                        0,
-                        lambda a=idx_lote + 1, b=total_lotes, f1=fab_inicio, f2=fab_fin: self.var_estado.set(
-                            f"RESUMEN IA VST ({proveedor}) · lote {a}/{b} [{f1} → {f2}]..."
-                        ),
+                self.root.after(
+                    0,
+                    lambda n=len(lote): self.var_estado.set(
+                        f"RESUMEN IA VST ({proveedor}): consultando {n} plugins..."
+                    ),
+                )
+                try:
+                    res = describir_lote_ia(lote, proveedor=proveedor, api_key=api_key, modelo=modelo)
+                except Exception as err:
+                    estado["mensaje"] = f"Aviso: {err}. No se consumió ningún intento."
+                    return
+
+                if not res:
+                    estado["mensaje"] = (
+                        "La IA no devolvió JSON válido. No se consumió ningún intento; vuelve a pulsar."
                     )
-                    try:
-                        res = describir_lote_ia(
-                            lote, proveedor=proveedor, api_key=api_key, modelo=modelo
-                        )
-                    except Exception as err:
-                        self.root.after(
-                            0,
-                            lambda e=err, a=idx_lote + 1: self.var_estado.set(
-                                f"Aviso en lote {a}: {e} (se mantiene caché previa)"
-                            ),
-                        )
-                        continue
+                    return
 
-                    for p in lote:
-                        p["intentos_ia"] = int(p.get("intentos_ia") or 0) + 1
+                for p in lote:
+                    p["intentos_ia"] = int(p.get("intentos_ia") or 0) + 1
 
-                    for p in lote:
-                        clave = str(p.get("ruta") or p.get("nombre") or "")
-                        if clave in res and res[clave]:
-                            p["descripcion"] = res[clave]
-                            p["origen_descripcion"] = (
-                                "local" if res[clave] == FALLBACK_HONESTO else "ia"
-                            )
-                            if p["origen_descripcion"] == "ia":
-                                actualizados += 1
-                        elif not str(p.get("descripcion") or "").strip():
-                            p["descripcion"] = regla_local_descripcion(p)
-                            p["origen_descripcion"] = "local"
-
-                    self.root.after(0, self._guardar_catalogo)
-                    if idx_lote + 1 < total_lotes:
-                        time.sleep(1.0)
+                for p in lote:
+                    clave = str(p.get("ruta") or p.get("nombre") or "")
+                    if clave in res and res[clave]:
+                        p["descripcion"] = res[clave]
+                        p["origen_descripcion"] = "local" if res[clave] == FALLBACK_HONESTO else "ia"
+                        if p["origen_descripcion"] == "ia":
+                            actualizados += 1
+                    elif not str(p.get("descripcion") or "").strip():
+                        p["descripcion"] = regla_local_descripcion(p)
+                        p["origen_descripcion"] = "local"
             finally:
                 def finalizar():
                     self._ocupado = False
@@ -1497,7 +1490,14 @@ class RhamScanVstApp:
                     self._refrescar_tabla()
                     if self.plugin_seleccionado:
                         self._mostrar_inspector(self.plugin_seleccionado)
-                    self.var_estado.set(f"RESUMEN IA VST finalizado: {actualizados} actualizado(s).")
+                    if estado["mensaje"]:
+                        self.var_estado.set(estado["mensaje"])
+                    else:
+                        restantes = len(_pendientes())
+                        self.var_estado.set(
+                            f"RESUMEN IA VST: {actualizados} actualizado(s). "
+                            f"Pendientes: {restantes}. Pulsa de nuevo para el siguiente bloque."
+                        )
 
                 self.root.after(0, finalizar)
 
