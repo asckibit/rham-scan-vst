@@ -15,28 +15,15 @@ from urllib.parse import quote_plus
 from urllib.request import Request, urlopen
 
 try:
-    from PIL import Image, ImageDraw, ImageFont, ImageTk
+    from PIL import Image, ImageTk
     PIL_DISPONIBLE = True
 except ImportError:
     Image = None
-    ImageDraw = None
-    ImageFont = None
     ImageTk = None
     PIL_DISPONIBLE = False
 
 
 CATEGORIAS = ["SYNTH", "DYN", "EQ", "SAT", "SPACE", "MOD", "UTIL", "OTRO"]
-
-PALETA_CATEGORIAS = {
-    "SYNTH": "#FF7A2F",
-    "DYN": "#F59E0B",
-    "EQ": "#38BDF8",
-    "SAT": "#EF4444",
-    "SPACE": "#A855F7",
-    "MOD": "#10B981",
-    "UTIL": "#94A3B8",
-    "OTRO": "#64748B",
-}
 
 FABRICANTES_CONOCIDOS = {
     "fabfilter": "FabFilter",
@@ -269,36 +256,14 @@ def obtener_ruta_miniatura(plugin: dict, dir_miniaturas: str) -> str:
     return os.path.join(dir_miniaturas, f"{nombre_limpio}_{digest}.png")
 
 
-def crear_miniatura_local_respaldo(plugin: dict, destino_png: str) -> bool:
-    if not PIL_DISPONIBLE or Image is None or ImageDraw is None:
-        return False
-    try:
-        os.makedirs(os.path.dirname(destino_png), exist_ok=True)
-        ancho, alto = 320, 180
-        cat = plugin.get("categoria", "OTRO")
-        acento = PALETA_CATEGORIAS.get(cat, "#FF7A2F")
-        nombre = (plugin.get("nombre") or "PLUGIN VST")[:28]
-        fabricante = (plugin.get("fabricante") or "Desconocido")[:26]
-        formato = f"{plugin.get('formato', 'VST')} · {plugin.get('arquitectura', '64-bit')}"
-
-        img = Image.new("RGB", (ancho, alto), "#14171C")
-        draw = ImageDraw.Draw(img)
-
-        draw.rectangle([0, 0, ancho - 1, alto - 1], outline="#2A303B", width=2)
-        draw.rectangle([0, 0, ancho, 6], fill=acento)
-        draw.rectangle([16, 18, 96, 42], fill="#222730", outline=acento, width=1)
-
-        fuente = ImageFont.load_default()
-        draw.text((26, 24), cat, fill=acento, font=fuente)
-        draw.text((16, 62), nombre, fill="#F3F5F8", font=fuente)
-        draw.text((16, 92), f"Fab: {fabricante}", fill="#A8B2C2", font=fuente)
-        draw.text((16, 116), formato, fill="#6EE7F9", font=fuente)
-        draw.text((16, 150), "RHAM SCAN VST v1.2 · LOCAL", fill="#717B8C", font=fuente)
-
-        img.save(destino_png, format="PNG")
-        return os.path.isfile(destino_png) and os.path.getsize(destino_png) > 0
-    except Exception:
-        return False
+def tiene_miniatura_valida(plugin: dict, dir_miniaturas: str) -> tuple[bool, str]:
+    candidata = plugin.get("miniatura") or ""
+    if candidata and os.path.isfile(candidata) and os.path.getsize(candidata) > 0:
+        return True, candidata
+    calculada = obtener_ruta_miniatura(plugin, dir_miniaturas)
+    if calculada and os.path.isfile(calculada) and os.path.getsize(calculada) > 0:
+        return True, calculada
+    return False, calculada
 
 
 def descargar_y_validar_imagen_url(url: str, destino_png: str, timeout: float = 4.0) -> bool:
@@ -371,56 +336,28 @@ def buscar_urls_imagen_duckduckgo(consulta: str, timeout: float = 4.0) -> list[s
     return urls_encontradas
 
 
-def obtener_miniatura_plugin(plugin: dict, dir_miniaturas: str, permitir_red: bool) -> tuple[str, bool]:
+def buscar_y_guardar_miniatura_online(plugin: dict, dir_miniaturas: str) -> tuple[str, bool]:
+    valido, ruta_existente = tiene_miniatura_valida(plugin, dir_miniaturas)
+    if valido:
+        return ruta_existente, True
+
     destino = obtener_ruta_miniatura(plugin, dir_miniaturas)
-    if os.path.isfile(destino) and os.path.getsize(destino) > 0:
-        return destino, True
+    nombre = (plugin.get("nombre") or "").strip()
+    fabricante = (plugin.get("fabricante") or "").strip()
+    if not nombre:
+        return "", False
 
-    if permitir_red:
-        nombre = plugin.get("nombre", "").strip()
-        fabricante = plugin.get("fabricante", "").strip()
-        consultas = []
-        if fabricante and fabricante.lower() != "desconocido":
-            consultas.append(f"{nombre} {fabricante} vst plugin")
-        consultas.append(f"{nombre} vst plugin gui")
+    consultas = []
+    if fabricante and fabricante.lower() != "desconocido":
+        consultas.append(f"{nombre} {fabricante} vst plugin")
+    consultas.append(f"{nombre} vst plugin gui")
 
-        for consulta in consultas:
-            for url_img in buscar_urls_imagen_duckduckgo(consulta):
-                if descargar_y_validar_imagen_url(url_img, destino):
-                    return destino, True
-
-    if crear_miniatura_local_respaldo(plugin, destino):
-        return destino, True
+    for consulta in consultas:
+        for url_img in buscar_urls_imagen_duckduckgo(consulta):
+            if descargar_y_validar_imagen_url(url_img, destino):
+                return destino, True
 
     return "", False
-
-
-def detectar_arquitectura_pe(ruta_archivo: str) -> str:
-    try:
-        with open(ruta_archivo, "rb") as f:
-            mz = f.read(2)
-            if mz != b"MZ":
-                return "64-bit"
-            f.seek(0x3C)
-            pe_offset_bytes = f.read(4)
-            if len(pe_offset_bytes) < 4:
-                return "64-bit"
-            pe_offset = int.from_bytes(pe_offset_bytes, "little")
-            f.seek(pe_offset)
-            sig = f.read(4)
-            if sig != b"PE\x00\x00":
-                return "64-bit"
-            machine_bytes = f.read(2)
-            if len(machine_bytes) < 2:
-                return "64-bit"
-            machine = int.from_bytes(machine_bytes, "little")
-            if machine == 0x8664:
-                return "64-bit"
-            if machine == 0x014C:
-                return "32-bit"
-    except Exception:
-        pass
-    return "64-bit"
 
 
 def escanear_rutas_vst(rutas: list[str]) -> list[dict]:
@@ -463,13 +400,12 @@ def escanear_rutas_vst(rutas: list[str]) -> list[dict]:
                     nombre_plugin = archivo[:-4]
                     fabricante = detectar_fabricante(nombre_plugin, ruta_completa)
                     categoria = detectar_categoria(nombre_plugin, fabricante, ruta_completa)
-                    arq = detectar_arquitectura_pe(ruta_completa)
                     encontrados.append({
                         "nombre": nombre_plugin,
                         "fabricante": fabricante,
                         "categoria": categoria,
                         "formato": "VST2",
-                        "arquitectura": arq,
+                        "arquitectura": "64-bit",
                         "ruta": ruta_completa,
                         "favorito": False,
                         "miniatura": "",
@@ -483,7 +419,7 @@ class RhamScanVstApp:
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("RHAM SCAN VST v1.2")
+        self.root.title("RHAM SCAN VST v1.3")
         self.root.geometry("1240x750")
         self.root.minsize(980, 620)
         self.root.configure(bg="#111317")
@@ -529,9 +465,9 @@ class RhamScanVstApp:
         self._verificar_red_en_segundo_plano()
 
         if self.escanear_al_iniciar:
-            self.root.after(250, self._iniciar_escaneo)
+            self.root.after(200, self._iniciar_escaneo)
         elif self.sincronizar_al_iniciar and self.plugins:
-            self.root.after(450, self._sincronizar_cache_click)
+            self.root.after(400, self._sincronizar_cache_click)
 
     def _configurar_estilos(self) -> None:
         style = ttk.Style(self.root)
@@ -599,7 +535,7 @@ class RhamScanVstApp:
         brand_box.grid(row=0, column=0, padx=(0, 10))
         tk.Label(
             brand_box,
-            text="RHAM  SCAN  VST  v1.2",
+            text="RHAM  SCAN  VST  v1.3",
             bg="#2A160B",
             fg="#FF9E5E",
             font=("Segoe UI", 11, "bold"),
@@ -636,6 +572,16 @@ class RhamScanVstApp:
 
         indicators_frame = tk.Frame(top_bar, bg="#171A20")
         indicators_frame.grid(row=0, column=2)
+
+        self.lbl_daw_badge = tk.Label(
+            indicators_frame,
+            text="",
+            bg="#172336",
+            fg="#7DD3FC",
+            font=("Segoe UI", 8, "bold"),
+            padx=10,
+            pady=7,
+        )
 
         self.lbl_estado_red = tk.Label(
             indicators_frame,
@@ -888,10 +834,10 @@ class RhamScanVstApp:
 
         self.lbl_preview_img = tk.Label(
             preview_box,
-            text="Selecciona un plugin\npara ver su miniatura",
+            text="Imagen No Disponible",
             bg="#0F1216",
             fg="#7E899B",
-            font=("Segoe UI", 8),
+            font=("Segoe UI", 9),
         )
         self.lbl_preview_img.grid(row=0, column=0, sticky="nsew")
 
@@ -1084,6 +1030,7 @@ class RhamScanVstApp:
 
         self._refrescar_botones_modo()
         self._actualizar_encabezados_columnas()
+        self._refrescar_indicador_daw()
 
     def _enlazar_eventos(self) -> None:
         self.var_busqueda.trace_add("write", lambda *_args: self._aplicar_filtros())
@@ -1096,6 +1043,16 @@ class RhamScanVstApp:
     def _enfocar_busqueda(self) -> None:
         self.entrada_busqueda.focus_set()
         self.entrada_busqueda.select_range(0, tk.END)
+
+    def _refrescar_indicador_daw(self) -> None:
+        daw = (self.daw_referencia or "").strip()
+        if daw:
+            self.lbl_daw_badge.configure(text=f"DAW: {daw}")
+            if not self.lbl_daw_badge.winfo_manager():
+                self.lbl_daw_badge.pack(side="left", before=self.lbl_estado_red, padx=(0, 6))
+        else:
+            if self.lbl_daw_badge.winfo_manager():
+                self.lbl_daw_badge.pack_forget()
 
     def _actualizar_encabezados_columnas(self) -> None:
         titulos_base = {
@@ -1244,6 +1201,7 @@ class RhamScanVstApp:
         self.plugins = self._ordenar_plugins(self.plugins)
 
         self.var_ruta_actual.set(self.rutas_vst[0] if self.rutas_vst else "")
+        self._refrescar_indicador_daw()
         self._refrescar_botones_modo()
         self._actualizar_encabezados_columnas()
         self._actualizar_combo_fabricantes()
@@ -1271,8 +1229,8 @@ class RhamScanVstApp:
     def _contar_en_cache(self) -> int:
         total = 0
         for p in self.plugins:
-            ruta_mini = p.get("miniatura") or obtener_ruta_miniatura(p, self.miniaturas_dir)
-            if ruta_mini and os.path.isfile(ruta_mini) and os.path.getsize(ruta_mini) > 0:
+            valido, _ = tiene_miniatura_valida(p, self.miniaturas_dir)
+            if valido:
                 total += 1
         return total
 
@@ -1366,8 +1324,7 @@ class RhamScanVstApp:
 
         self.tree.delete(*self.tree.get_children())
         for idx, p in enumerate(self.plugins_filtrados):
-            ruta_mini = p.get("miniatura") or obtener_ruta_miniatura(p, self.miniaturas_dir)
-            tiene_mini = bool(ruta_mini and os.path.isfile(ruta_mini) and os.path.getsize(ruta_mini) > 0)
+            tiene_mini, _ = tiene_miniatura_valida(p, self.miniaturas_dir)
             estado_mini = "En caché (.png)" if tiene_mini else "Sin miniatura (pendiente)"
             fav_txt = "★" if p.get("favorito") else ""
             tag = "par" if idx % 2 == 0 else "impar"
@@ -1407,6 +1364,7 @@ class RhamScanVstApp:
     def _on_seleccion_tabla(self, _event=None) -> None:
         plugin = self._obtener_plugin_seleccionado()
         if not plugin:
+            self._mostrar_imagen_inspector("")
             return
 
         self.lbl_det_nombre.configure(text=plugin.get("nombre", "—"))
@@ -1418,12 +1376,12 @@ class RhamScanVstApp:
         )
         self.lbl_det_ruta.configure(text=plugin.get("ruta", ""))
 
-        ruta_mini = plugin.get("miniatura") or obtener_ruta_miniatura(plugin, self.miniaturas_dir)
-        if not (ruta_mini and os.path.isfile(ruta_mini) and os.path.getsize(ruta_mini) > 0):
-            if crear_miniatura_local_respaldo(plugin, ruta_mini):
-                plugin["miniatura"] = ruta_mini
-
-        self._mostrar_imagen_inspector(ruta_mini)
+        tiene_mini, ruta_mini = tiene_miniatura_valida(plugin, self.miniaturas_dir)
+        if tiene_mini:
+            plugin["miniatura"] = ruta_mini
+            self._mostrar_imagen_inspector(ruta_mini)
+        else:
+            self._mostrar_imagen_inspector("")
 
     def _mostrar_imagen_inspector(self, ruta_img: str) -> None:
         if PIL_DISPONIBLE and Image is not None and ImageTk is not None and ruta_img and os.path.isfile(ruta_img):
@@ -1438,7 +1396,7 @@ class RhamScanVstApp:
             except Exception:
                 pass
         self._foto_preview = None
-        self.lbl_preview_img.configure(image="", text="Sin vista previa disponible")
+        self.lbl_preview_img.configure(image="", text="Imagen No Disponible")
 
     def _on_doble_clic_tabla(self, _event=None) -> None:
         plugin = self._obtener_plugin_seleccionado()
@@ -1483,7 +1441,7 @@ class RhamScanVstApp:
 
     def _abrir_config_portable(self) -> None:
         win = tk.Toplevel(self.root)
-        win.title("RHAM SCAN VST v1.2 - Configuración")
+        win.title("RHAM SCAN VST v1.3 - Configuración")
         win.geometry("650x500")
         win.minsize(580, 460)
         win.configure(bg="#111317")
@@ -1694,6 +1652,7 @@ class RhamScanVstApp:
             self.sincronizar_al_iniciar = bool(var_sync_inicio.get())
             if self.rutas_vst:
                 self.var_ruta_actual.set(self.rutas_vst[0])
+            self._refrescar_indicador_daw()
             self._guardar_catalogo()
             self._aplicar_filtros()
             win.destroy()
@@ -1736,7 +1695,6 @@ class RhamScanVstApp:
         self.btn_sync_cache.configure(state="disabled")
 
         rutas = list(self.rutas_vst)
-        permitir_red = (self.modo_cache == "AUTO-CACHE") and (not self.bypass_red)
 
         def tarea() -> None:
             combinados: list[dict] = []
@@ -1757,36 +1715,9 @@ class RhamScanVstApp:
                             d["categoria"] = previo["categoria"]
                         if previo.get("fabricante") and previo.get("fabricante") != "Desconocido":
                             d["fabricante"] = previo["fabricante"]
-                        if previo.get("miniatura"):
-                            d["miniatura"] = previo["miniatura"]
-
-                    ruta_mini = obtener_ruta_miniatura(d, self.miniaturas_dir)
-                    if os.path.isfile(ruta_mini) and os.path.getsize(ruta_mini) > 0:
-                        d["miniatura"] = ruta_mini
-                    elif crear_miniatura_local_respaldo(d, ruta_mini):
-                        d["miniatura"] = ruta_mini
-
+                    tiene_mini, ruta_mini = tiene_miniatura_valida(d, self.miniaturas_dir)
+                    d["miniatura"] = ruta_mini if tiene_mini else ""
                     combinados.append(d)
-
-                # Si hay red permitida, descargar mejoras online en segundo plano sin bloquear el escaneo
-                if permitir_red and combinados:
-                    for item in combinados:
-                        destino = obtener_ruta_miniatura(item, self.miniaturas_dir)
-                        nombre = item.get("nombre", "").strip()
-                        fabricante = item.get("fabricante", "").strip()
-                        consultas = []
-                        if fabricante and fabricante.lower() != "desconocido":
-                            consultas.append(f"{nombre} {fabricante} vst plugin")
-                        consultas.append(f"{nombre} vst plugin gui")
-                        for consulta in consultas:
-                            encontrado_url = False
-                            for url_img in buscar_urls_imagen_duckduckgo(consulta):
-                                if descargar_y_validar_imagen_url(url_img, destino):
-                                    item["miniatura"] = destino
-                                    encontrado_url = True
-                                    break
-                            if encontrado_url:
-                                break
             finally:
                 self.root.after(0, lambda c=combinados: self._finalizar_escaneo(c))
 
@@ -1808,16 +1739,21 @@ class RhamScanVstApp:
     def _sincronizar_cache_click(self) -> None:
         if self.ocupado or not self.plugins:
             return
+        if self.modo_cache != "AUTO-CACHE" or self.bypass_red:
+            self._aplicar_filtros()
+            self._on_seleccion_tabla()
+            return
+
         self.ocupado = True
         self.btn_sync_cache.configure(state="disabled", text="SINCRONIZANDO...")
         self.btn_escanear.configure(state="disabled")
 
-        permitir_red = (self.modo_cache == "AUTO-CACHE") and (not self.bypass_red)
+        pendientes = [p for p in self.plugins if not tiene_miniatura_valida(p, self.miniaturas_dir)[0]]
 
         def tarea() -> None:
             try:
-                for p in self.plugins:
-                    ruta_mini, ok = obtener_miniatura_plugin(p, self.miniaturas_dir, permitir_red=permitir_red)
+                for p in pendientes:
+                    ruta_mini, ok = buscar_y_guardar_miniatura_online(p, self.miniaturas_dir)
                     if ok and ruta_mini:
                         p["miniatura"] = ruta_mini
             finally:
@@ -1842,7 +1778,7 @@ class RhamScanVstApp:
         destino = filedialog.asksaveasfilename(
             title="Exportar inventario VST a TXT",
             initialdir=self.base_dir,
-            initialfile="inventario_vst_rham_v1.2.txt",
+            initialfile="inventario_vst_rham_v1.3.txt",
             defaultextension=".txt",
             filetypes=[("Archivo de texto", "*.txt"), ("Todos los archivos", "*.*")],
         )
@@ -1850,7 +1786,7 @@ class RhamScanVstApp:
             return
         try:
             lineas = [
-                "RHAM SCAN VST v1.2 - INVENTARIO DE PLUGINS",
+                "RHAM SCAN VST v1.3 - INVENTARIO DE PLUGINS",
                 f"Fecha: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
             ]
             if self.daw_referencia:
