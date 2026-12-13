@@ -1,4 +1,4 @@
-name: Build RHAM SCAN VST
+name: Build RHAM SCAN VST v1.5
 
 on:
   push:
@@ -25,10 +25,10 @@ jobs:
 
       - name: Build executable with PyInstaller
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name "RHAM_SCAN_VST_v1.4" app.py
+          pyinstaller --noconfirm --onefile --windowed --name "RHAM_SCAN_VST_v1.5" app.py
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RHAM-SCAN-VST-v1.4-win
-          path: dist/RHAM_SCAN_VST_v1.4.exe
+          name: RHAM-SCAN-VST-v1.5-win
+          path: dist/RHAM_SCAN_VST_v1.5.exe
