@@ -467,7 +467,7 @@ def describir_lote_ia(
     prompt = (
         "Eres un asistente técnico de producción musical. Responde ÚNICAMENTE con un objeto JSON válido "
         "donde cada clave sea el 'id' (como texto) y el valor sea una descripción breve en español "
-        "(máximo 15 palabras, sin saltos de línea) de qué hace ese plugin VST. "
+        "(máximo 18 palabras, sin saltos de línea) de qué hace ese plugin VST. "
         f"Si no tienes certeza de qué hace un plugin, usa exactamente: '{FALLBACK_HONESTO}'. "
         "No inventes funciones ni agregues texto fuera del JSON.\n"
         f"Plugins: {json.dumps(items, ensure_ascii=False)}"
