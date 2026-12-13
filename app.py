@@ -351,7 +351,12 @@ def _llamar_ia_texto(
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"maxOutputTokens": 64},
+        "generationConfig": {
+            # Gemini 3.8 Flash usa tokens de salida para razonamiento y texto.
+            # 64 tokens puede agotarse antes de producir una respuesta visible.
+            "maxOutputTokens": 2048,
+            "thinkingConfig": {"thinkingLevel": "LOW"},
+        },
     }
     req = Request(
         url,
@@ -366,19 +371,47 @@ def _llamar_ia_texto(
     with opener.open(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
 
-    partes = (
-        ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")
-        or []
-    )
-    texto = "".join(
-        str(pt.get("text", ""))
-        for pt in partes
-        if isinstance(pt, dict)
-    )
-    if not texto.strip():
-        motivo = (data.get("promptFeedback") or {}).get("blockReason")
-        if motivo:
-            raise RuntimeError(f"Gemini no generó texto. Motivo de bloqueo: {motivo}")
+    candidatos = data.get("candidates") or []
+    candidato = candidatos[0] if candidatos and isinstance(candidatos[0], dict) else {}
+    contenido = candidato.get("content") or {}
+    partes = contenido.get("parts") or []
+
+    # Ignorar partes marcadas como pensamiento interno; extraer texto visible.
+    textos = []
+    for parte in partes:
+        if not isinstance(parte, dict) or parte.get("thought") is True:
+            continue
+        valor = parte.get("text")
+        if isinstance(valor, str) and valor.strip():
+            textos.append(valor)
+    texto = "".join(textos).strip()
+
+    if not texto:
+        motivo_bloqueo = (data.get("promptFeedback") or {}).get("blockReason")
+        finish_reason = candidato.get("finishReason", "no informado")
+        uso = data.get("usageMetadata") or {}
+        modelo_real = data.get("modelVersion", modelo_limpio)
+        detalles = (
+            f"finishReason={finish_reason}; modelo={modelo_real}; "
+            f"tokens_salida={uso.get('candidatesTokenCount', 'n/d')}; "
+            f"tokens_razonamiento={uso.get('thoughtsTokenCount', 'n/d')}"
+        )
+        if motivo_bloqueo:
+            raise RuntimeError(
+                f"Gemini bloqueó la solicitud: {motivo_bloqueo}. {detalles}"
+            )
+        if finish_reason == "MAX_TOKENS":
+            raise RuntimeError(
+                f"Gemini agotó maxOutputTokens antes de entregar texto. {detalles}"
+            )
+        if finish_reason == "SAFETY":
+            raise RuntimeError(
+                f"Gemini detuvo la respuesta por filtros de seguridad. {detalles}"
+            )
+        raise RuntimeError(
+            f"Gemini respondió sin texto visible. {detalles}. "
+            f"Revisa el modelo, su disponibilidad y el estado de la API Key."
+        )
     return texto
 
 
@@ -393,7 +426,7 @@ def probar_conexion_ia(proveedor: str, api_key: str, modelo: str) -> tuple[bool,
         )
         if respuesta.strip():
             return True, f"OK · Conexión verificada con {proveedor}."
-        return False, "FALLA · Respuesta vacía de la API."
+        return False, "FALLA · El proveedor devolvió una respuesta sin texto visible."
     except HTTPError as e:
         detalle = ""
         try:
