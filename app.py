@@ -36,9 +36,10 @@ COLOR_EXITO = "#22C55E"
 COLOR_ERROR = "#EF4444"
 
 PROVEEDORES_IA = ["Groq", "Gemini"]
-MODELO_GEMINI_DEFECTO = "gemini-3.5-flash-lite" # modelo anterior "gemini-3.8-flash"
+MODELO_GEMINI_DEFECTO = "gemini-3.8-flash"
 MODELO_GROQ_DEFECTO = "openai/gpt-oss-120b"
 TAMANO_LOTE_IA = 35
+MAX_INTENTOS_IA = 2  # CAMBIO: máximo de pasadas de IA por plugin
 FALLBACK_HONESTO = "Módulo o efecto de audio (sin detalle confirmado)"
 
 RUTAS_VST_DEFECTO = [
@@ -782,6 +783,7 @@ class RhamScanVstApp:
                     "miniatura": str(p.get("miniatura") or ""),
                     "descripcion": desc,
                     "origen_descripcion": origen,
+                    "intentos_ia": int(p.get("intentos_ia") or 0),  # CAMBIO
                 }
                 self.plugins.append(item)
                 clave = item["ruta"] or item["nombre"]
@@ -1140,6 +1142,31 @@ class RhamScanVstApp:
             font=("Segoe UI", 8, "bold"),
         ).pack(side=tk.LEFT, padx=(0, 12))
 
+        # CAMBIO: botones de reinicio
+        tk.Button(
+            bottom,
+            text="REINICIAR IA",
+            bg="#1E2430",
+            fg=COLOR_TEXTO,
+            relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"),
+            padx=9,
+            pady=4,
+            command=self._reiniciar_ia,
+        ).pack(side=tk.LEFT, padx=(12, 4))
+
+        tk.Button(
+            bottom,
+            text="RESET CATÁLOGO",
+            bg="#1E2430",
+            fg=COLOR_ERROR,
+            relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"),
+            padx=9,
+            pady=4,
+            command=self._reiniciar_catalogo_completo,
+        ).pack(side=tk.LEFT, padx=4)
+
         tk.Label(
             bottom,
             textvariable=self.var_estado,
@@ -1338,6 +1365,7 @@ class RhamScanVstApp:
                             "miniatura": "",
                             "descripcion": "",
                             "origen_descripcion": "local",
+                            "intentos_ia": 0,  # CAMBIO
                         }
                         item["descripcion"] = regla_local_descripcion(item)
                         self.plugins.append(item)
@@ -1367,13 +1395,19 @@ class RhamScanVstApp:
             )
             return
 
+        # CAMBIO: excluir plugins que ya agotaron sus intentos
         pendientes = [
             p
             for p in self.plugins
             if not self._tiene_info_ia(p, str(p.get("descripcion") or "").strip())
+            and int(p.get("intentos_ia") or 0) < MAX_INTENTOS_IA
         ]
         if not pendientes:
-            messagebox.showinfo(APP_TITULO, "Todos los plugins ya tienen descripción guardada en catálogo.")
+            messagebox.showinfo(
+                APP_TITULO,
+                "No quedan plugins pendientes.\nLos que no tienen resumen ya agotaron sus "
+                f"{MAX_INTENTOS_IA} intentos de IA. Usa REINICIAR IA si quieres volver a intentarlos.",
+            )
             return
 
         pendientes.sort(
@@ -1411,6 +1445,10 @@ class RhamScanVstApp:
                             ),
                         )
                         continue
+
+                    # CAMBIO: cada respuesta exitosa cuenta como una pasada por plugin
+                    for p in lote:
+                        p["intentos_ia"] = int(p.get("intentos_ia") or 0) + 1
 
                     for p in lote:
                         clave = str(p.get("ruta") or p.get("nombre") or "")
@@ -1610,6 +1648,114 @@ class RhamScanVstApp:
             lbl_resultado.config(text=f"Huérfanas eliminadas: {eliminadas}", fg=COLOR_EXITO)
         except Exception as e:
             lbl_resultado.config(text=f"Error al limpiar: {e}", fg=COLOR_ERROR)
+
+    # CAMBIO: ventana de confirmación con ACEPTAR / CANCELAR
+    def _confirmar_accion(self, titulo: str, texto: str) -> bool:
+        resultado = {"ok": False}
+
+        win = tk.Toplevel(self.root)
+        win.title(titulo)
+        win.configure(bg=COLOR_PANEL)
+        win.resizable(False, False)
+        win.transient(self.root)
+        win.grab_set()
+
+        tk.Label(
+            win,
+            text=titulo,
+            bg=COLOR_PANEL,
+            fg=COLOR_ACENTO,
+            font=("Segoe UI", 11, "bold"),
+        ).pack(anchor=tk.W, padx=18, pady=(14, 6))
+
+        tk.Label(
+            win,
+            text=texto,
+            bg=COLOR_PANEL,
+            fg=COLOR_TEXTO,
+            font=("Segoe UI", 9),
+            justify=tk.LEFT,
+            wraplength=440,
+        ).pack(anchor=tk.W, padx=18, pady=(0, 14))
+
+        footer = tk.Frame(win, bg=COLOR_PANEL)
+        footer.pack(fill=tk.X, padx=18, pady=(0, 14))
+
+        def aceptar():
+            resultado["ok"] = True
+            win.destroy()
+
+        def cancelar():
+            win.destroy()
+
+        tk.Button(
+            footer,
+            text="CANCELAR",
+            bg="#1E2430",
+            fg=COLOR_TEXTO,
+            relief=tk.FLAT,
+            font=("Segoe UI", 9, "bold"),
+            padx=14,
+            pady=6,
+            command=cancelar,
+        ).pack(side=tk.RIGHT, padx=(8, 0))
+
+        tk.Button(
+            footer,
+            text="ACEPTAR",
+            bg=COLOR_ACENTO,
+            fg="#111111",
+            activebackground="#FB923C",
+            relief=tk.FLAT,
+            font=("Segoe UI", 9, "bold"),
+            padx=14,
+            pady=6,
+            command=aceptar,
+        ).pack(side=tk.RIGHT)
+
+        win.bind("<Escape>", lambda _e: cancelar())
+        win.wait_window()
+        return resultado["ok"]
+
+    def _reiniciar_ia(self):
+        if self._ocupado:
+            return
+        texto = (
+            "Qué hace: pone en 0 los intentos de IA de todos los plugins.\n\n"
+            "Las descripciones actuales NO se borran.\n\n"
+            "La próxima vez que pulses RESUMEN IA VST, los plugins que aún tienen "
+            "texto de respaldo volverán a consultarse, hasta 2 pasadas cada uno."
+        )
+        if not self._confirmar_accion("REINICIAR IA", texto):
+            return
+        for p in self.plugins:
+            p["intentos_ia"] = 0
+        self._guardar_catalogo()
+        self._refrescar_tabla()
+        self.var_estado.set("Intentos de IA reiniciados.")
+
+    def _reiniciar_catalogo_completo(self):
+        if self._ocupado:
+            return
+        texto = (
+            "Qué hace: borra TODO el catálogo (catalogo.json).\n\n"
+            "Se perderán favoritos, categorías editadas, descripciones "
+            "y las asignaciones de miniatura.\n\n"
+            "Las imágenes guardadas en disco no se borran. "
+            "Después tendrás que pulsar ESCANEAR CARPETA."
+        )
+        if not self._confirmar_accion("RESET CATÁLOGO", texto):
+            return
+        self.plugins = []
+        self.ruta_a_plugin = {}
+        self.plugins_visibles = []
+        self.plugin_seleccionado = None
+        self.lbl_det_nombre.config(text="Selecciona un plugin")
+        self.lbl_det_fabricante.config(text="Fabricante: -")
+        self.lbl_det_descripcion.config(text="")
+        self._guardar_catalogo()
+        self._refrescar_tabla()
+        self.var_estado.set("Catálogo reiniciado. Pulsa ESCANEAR CARPETA.")
 
     def _abrir_config(self):
         win = tk.Toplevel(self.root)
