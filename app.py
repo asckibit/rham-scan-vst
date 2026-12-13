@@ -666,7 +666,7 @@ class RhamScanVstApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title(APP_TITULO)
-        self.root.geometry("1220x730")
+        self.root.geometry("1050x670")
         self.root.minsize(960, 580)
         self.root.configure(bg=COLOR_FONDO)
 
