@@ -73,6 +73,9 @@ CARPETAS_TECNICAS_IGNORAR = {
     "arm64",
 }
 
+# Carpetas que son el propio plugin (bundles), no un fabricante
+EXTENSIONES_BUNDLE = (".vst3", ".vst", ".dll")
+
 TEXTOS_LOCALES_CONOCIDOS = {
     "Ecualizador de audio para modelar frecuencias y balance tonal.",
     "Procesador dinámico (compresor, limitador o puerta) para control de transientes y nivel.",
@@ -132,7 +135,8 @@ def detectar_fabricante_limpio(ruta_archivo: str, base_escaneo: str) -> str:
         nombre_dir = os.path.basename(carpeta_actual).strip()
         if not nombre_dir or re.match(r"^[A-Za-z]:\\?$", carpeta_actual):
             break
-        if nombre_dir.lower() not in CARPETAS_TECNICAS_IGNORAR:
+        nombre_bajo = nombre_dir.lower()
+        if nombre_bajo not in CARPETAS_TECNICAS_IGNORAR and not nombre_bajo.endswith(EXTENSIONES_BUNDLE):
             return nombre_dir
         padre = os.path.dirname(carpeta_actual)
         if padre == carpeta_actual:
@@ -554,29 +558,34 @@ def preparar_entradas_listado(listado: dict) -> list[dict]:
 
 def buscar_entrada_listado(plugin: dict, entradas: list[dict], cutoff: float = 0.9):
     """
-    Busca la entrada del listado para un plugin.
-    1) Coincidencia exacta de nombre y fabricante.
-    2) Si el fabricante es desconocido, coincidencia exacta de nombre.
-    3) Coincidencia aproximada (>= cutoff) solo entre entradas del mismo fabricante.
+    Busca la entrada del listado para un plugin. El nombre es el criterio principal.
+    1) Nombre exacto: si hay una sola entrada, se usa sin revisar el fabricante.
+       Si hay varias con el mismo nombre, se desempata por fabricante.
+    2) Nombre aproximado (>= cutoff), solo entre entradas del mismo fabricante
+       (o cualquiera, si el fabricante del plugin es desconocido).
     """
     nombre_n = _norm_clave(str(plugin.get("nombre") or ""))
     fab_n = _norm_clave(str(plugin.get("fabricante") or ""))
     if not nombre_n:
         return None
 
-    for e in entradas:
-        if e["_n"] == nombre_n and e["_f"] == fab_n:
-            return e
-
     fab_desconocido = fab_n in ("", "desconocido")
+
+    # 1) Nombre exacto
+    exactos = [e for e in entradas if e["_n"] == nombre_n]
+    if len(exactos) == 1:
+        return exactos[0]
+    if len(exactos) > 1:
+        # Varios fabricantes con el mismo nombre: desempatar por fabricante
+        for e in exactos:
+            if fab_desconocido or e["_f"] == fab_n:
+                return e
+        return None
+
+    # 2) Nombre aproximado, solo entre entradas del mismo fabricante
     candidatos = [e for e in entradas if fab_desconocido or e["_f"] == fab_n]
     if not candidatos:
         return None
-
-    for e in candidatos:
-        if e["_n"] == nombre_n:
-            return e
-
     por_nombre: dict[str, dict] = {}
     for e in candidatos:
         por_nombre.setdefault(e["_n"], e)
@@ -788,6 +797,8 @@ class RhamScanVstApp:
                 nombre = str(p.get("nombre") or "Plugin sin nombre")
                 fabricante = str(p.get("fabricante") or "Desconocido")
                 if fabricante.strip().lower() in CARPETAS_TECNICAS_IGNORAR:
+                    fabricante = "Desconocido"
+                if fabricante.strip().lower().endswith(EXTENSIONES_BUNDLE):
                     fabricante = "Desconocido"
                 ruta = str(p.get("ruta") or "")
                 cat = str(p.get("categoria") or "").strip().upper()
