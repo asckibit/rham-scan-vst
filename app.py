@@ -1694,10 +1694,13 @@ class RhamScanVstApp:
                 max_fab = max(max_fab, len(fab))
                 filas_prep.append((nom, fab, f"{fmt} ({arq})", estado_mini))
 
-            for nom, fab, fmt_arq, estado_mini in filas_prep:
+            for (nom, fab, fmt_arq, estado_mini), p in zip(filas_prep, grupo):
                 lineas.append(
                     f"- {nom.ljust(max_nom)} | {fab.ljust(max_fab)} | {fmt_arq:<14} | [Miniatura: {estado_mini}]"
                 )
+                desc = str(p.get("descripcion") or "").strip()
+                if desc and p.get("origen_descripcion") == "ia":
+                    lineas.append(f"    Descripción: {desc}")
             lineas.append("")
 
         try:
