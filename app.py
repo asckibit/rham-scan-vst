@@ -36,9 +36,10 @@ COLOR_DESCRIPCION = "#d5f711"
 COLOR_DAW = "#7DD3FC"
 COLOR_EXITO = "#22C55E"
 COLOR_ERROR = "#EF4444"
+COLOR_INFO_IA = "#38BDF8"  # mismo azul que "Formato: VST3 · Arq: 64-bit"
 
 PROVEEDORES_IA = ["Groq", "Gemini"]
-MODELO_GEMINI_DEFECTO = "gemini-3.5-flash-lite"
+MODELO_GEMINI_DEFECTO = "gemini-3.8-flash"
 MODELO_GROQ_DEFECTO = "openai/gpt-oss-120b"
 TAMANO_LOTE_IA = 30
 MAX_INTENTOS_IA = 2
@@ -863,7 +864,7 @@ class RhamScanVstApp:
         top.pack(fill=tk.X)
 
         tk.Label(
-            top, text=APP_TITULO, bg=COLOR_PANEL, fg=COLOR_ACENTO, font=("Segoe UI", 11, "bold")
+            top, text=APP_TITULO, bg=COLOR_PANEL, fg=COLOR_INFO_IA, font=("Segoe UI", 11, "bold")
         ).pack(side=tk.LEFT)
 
         tk.Button(
@@ -922,7 +923,7 @@ class RhamScanVstApp:
             top,
             textvariable=self.var_daw_visible,
             bg=COLOR_PANEL,
-            fg=COLOR_DAW,
+            fg=COLOR_INFO_IA,
             font=("Segoe UI", 8, "bold"),
         ).pack(side=tk.RIGHT, padx=(6, 10))
 
@@ -1019,6 +1020,8 @@ class RhamScanVstApp:
         scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
         self.tabla.pack(fill=tk.BOTH, expand=True)
         self.tabla.bind("<<TreeviewSelect>>", self._on_seleccion_tabla)
+        # Filas con descripción de IA: mismo azul que "Formato: VST3 · Arq: 64-bit"
+        self.tabla.tag_configure("ia", foreground=COLOR_INFO_IA)
 
         inspector = tk.Frame(
             cuerpo,
@@ -1259,7 +1262,9 @@ class RhamScanVstApp:
         for idx, p in enumerate(filtrados):
             estrella = "★ " if p.get("favorito") else ""
             nombre_mostrar = f"{estrella}{p.get('nombre', '')}"
-            estado_resumen = "OK" if self._tiene_info_ia(p) else ""
+            tiene_ia = self._tiene_info_ia(p)
+            estado_resumen = "OK" if tiene_ia else ""
+            tags = ("ia",) if tiene_ia else ()
             self.tabla.insert(
                 "",
                 tk.END,
@@ -1271,6 +1276,7 @@ class RhamScanVstApp:
                     p.get("formato", "VST3"),
                     estado_resumen,
                 ),
+                tags=tags,
             )
 
         self.lbl_conteo.config(text=f"CATÁLOGO - {len(filtrados)} MOSTRADOS / {len(self.plugins)} DETECTADOS")
