@@ -701,6 +701,7 @@ class RhamScanVstApp:
         self.var_categoria_det = tk.StringVar(value="AUTO")
         self.var_daw_visible = tk.StringVar(value="")
         self.var_estado = tk.StringVar(value="Listo.")
+        self.var_aviso = tk.StringVar(value="")
 
         self.var_busqueda.trace_add("write", lambda *_: self._refrescar_tabla())
         self.var_cat_filtro.trace_add("write", lambda *_: self._refrescar_tabla())
@@ -724,6 +725,13 @@ class RhamScanVstApp:
         x = (self.root.winfo_screenwidth() - ancho) // 2
         y = (self.root.winfo_screenheight() - alto) // 2
         self.root.geometry(f"{ancho}x{alto}+{x}+{y}")
+
+    @staticmethod
+    def _es_error_cuota_o_servicio(err: Exception) -> bool:
+        if isinstance(err, HTTPError):
+            return err.code in (429, 500, 502, 503, 504)
+        texto = str(err).lower()
+        return "quota" in texto or "rate limit" in texto or "too many requests" in texto
 
     @staticmethod
     def _tiene_info_ia(plugin: dict, desc: str = "") -> bool:
@@ -1199,13 +1207,26 @@ class RhamScanVstApp:
             command=self._reiniciar_catalogo_completo,
         ).pack(side=tk.LEFT, padx=3)
 
+        frame_estado = tk.Frame(bottom, bg=COLOR_FONDO)
+        frame_estado.pack(side=tk.RIGHT)
+
         tk.Label(
-            bottom,
+            frame_estado,
             textvariable=self.var_estado,
             bg=COLOR_FONDO,
             fg=COLOR_MUTED,
             font=("Segoe UI", 9),
-        ).pack(side=tk.RIGHT)
+            anchor=tk.E,
+        ).pack(anchor=tk.E)
+
+        tk.Label(
+            frame_estado,
+            textvariable=self.var_aviso,
+            bg=COLOR_FONDO,
+            fg=COLOR_ERROR,
+            font=("Segoe UI", 9, "bold"),
+            anchor=tk.E,
+        ).pack(anchor=tk.E)
 
     def _ordenar_por_columna(self, col: str):
         if self.columna_orden == col:
@@ -1453,7 +1474,8 @@ class RhamScanVstApp:
         lote = pendientes[:TAMANO_LOTE_IA]
 
         self._ocupado = True
-        estado = {"mensaje": ""}
+        self.var_aviso.set("")
+        estado = {"mensaje": "", "aviso": ""}
 
         def worker():
             actualizados = 0
@@ -1468,6 +1490,8 @@ class RhamScanVstApp:
                     res = describir_lote_ia(lote, proveedor=proveedor, api_key=api_key, modelo=modelo)
                 except Exception as err:
                     estado["mensaje"] = f"Aviso: {err}. No se consumió ningún intento."
+                    if self._es_error_cuota_o_servicio(err):
+                        estado["aviso"] = "Espera unos minutos antes de volver a pulsar RESUMEN IA VST."
                     return
 
                 if not res:
@@ -1504,6 +1528,7 @@ class RhamScanVstApp:
                             f"RESUMEN IA VST: {actualizados} actualizado(s). "
                             f"Pendientes: {restantes}. Pulsa de nuevo para el siguiente bloque."
                         )
+                    self.var_aviso.set(estado.get("aviso", ""))
 
                 self.root.after(0, finalizar)
 
