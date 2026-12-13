@@ -669,6 +669,7 @@ class RhamScanVstApp:
         self.root.geometry("1050x670")
         self.root.minsize(960, 580)
         self.root.configure(bg=COLOR_FONDO)
+        self.root.after(10, self._centrar_ventana)
 
         self.portable_dir = obtener_directorio_portable()
         self.datos_dir = os.path.join(self.portable_dir, "datos")
@@ -714,6 +715,14 @@ class RhamScanVstApp:
             self.root.after(200, lambda: self._escanear_rutas_configuradas(silencioso=True))
         # Al abrir la app, valida el listado de GitHub y descarga las imágenes que falten o cambiaron
         self.root.after(700, lambda: self._sincronizar_imagenes_listado(silencioso=True))
+
+    def _centrar_ventana(self):
+        self.root.update_idletasks()
+        ancho = 1050
+        alto = 670
+        x = (self.root.winfo_screenwidth() - ancho) // 2
+        y = (self.root.winfo_screenheight() - alto) // 2
+        self.root.geometry(f"{ancho}x{alto}+{x}+{y}")
 
     @staticmethod
     def _tiene_info_ia(plugin: dict, desc: str = "") -> bool:
