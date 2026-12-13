@@ -515,7 +515,7 @@ def sincronizar_listado_github(ruta_local: str):
         local = None
 
     try:
-        remoto = _http_get_json(URL_LISTADO_IMAGENES, timeout=10)
+        remoto = _http_get_json(f"{URL_LISTADO_IMAGENES}?t={int(time.time())}", timeout=10)
         if not isinstance(remoto, dict) or not isinstance(remoto.get("plugins"), list):
             raise ValueError("formato de listado inválido")
 
