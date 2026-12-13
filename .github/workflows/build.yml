@@ -1,0 +1,32 @@
+name: Build RHAM SCAN VST v1.0 Portable
+
+on:
+  push:
+    branches: ["main", "master"]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build portable executable
+        run: pyinstaller --noconfirm --onefile --windowed --name "RHAM_SCAN_VST" app.py
+
+      - name: Upload portable EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RHAM_SCAN_VST_v1.0_Portable_Windows
+          path: dist/RHAM_SCAN_VST.exe
+          if-no-files-found: error
