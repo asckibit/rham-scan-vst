@@ -362,7 +362,7 @@ def _llamar_ia_texto(
             headers={
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {api_key}",
-                "User-Agent": f"{APP_TITULO}/1.5",
+                "User-Agent": f"{APP_TITULO}/1.5.1",
             },
             method="POST",
         )
@@ -388,7 +388,7 @@ def _llamar_ia_texto(
         headers={
             "Content-Type": "application/json",
             "x-goog-api-key": api_key,
-            "User-Agent": f"{APP_TITULO}/1.5",
+            "User-Agent": f"{APP_TITULO}/1.5.1",
         },
         method="POST",
     )
@@ -495,7 +495,7 @@ def _http_get_json(url: str, timeout: int = 8) -> dict:
     req = Request(
         url_limpia,
         headers={
-            "User-Agent": f"{APP_TITULO}/1.5 (https://github.com/rham-scan-vst; open-catalog-lookup)",
+            "User-Agent": f"{APP_TITULO}/1.5.1 (https://github.com/rham-scan-vst; open-catalog-lookup)",
             "Accept": "application/json",
         },
     )
@@ -616,7 +616,7 @@ def _descargar_bytes(url: str, timeout: int = 12, max_bytes: int = 6 * 1024 * 10
     req = Request(
         _sanitizar_url(url),
         headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) RHAM-SCAN-VST/1.5",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) RHAM-SCAN-VST/1.5.1",
             "Accept": "image/*",
         },
     )
@@ -910,7 +910,7 @@ class RhamScanVstApp:
             frame_titulo, text="RHAM SCAN VST", text_color=COLOR_INFO_IA, font=_fuente(14, "bold")
         ).pack(side="left")
         ctk.CTkLabel(
-            frame_titulo, text=" v1.5", text_color="#FFFFFF", font=_fuente(14, "bold")
+            frame_titulo, text=" v1.5.1", text_color="#FFFFFF", font=_fuente(14, "bold")
         ).pack(side="left")
 
         self._boton(
