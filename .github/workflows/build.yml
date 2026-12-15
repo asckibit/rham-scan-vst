@@ -1,34 +1,35 @@
-name: Build RHAM SCAN VST v1.5
+name: build
 
 on:
   push:
-    branches: [ "main" ]
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
-  build-windows:
+  build:
     runs-on: windows-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout repositorio
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Configurar Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Install dependencies
+      - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install pillow pyinstaller
+          pip install pillow customtkinter pyinstaller
 
-      - name: Build executable with PyInstaller
+      - name: Compilar RHAM SCAN VST
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name "RHAM_SCAN_VST_v1.5" app.py
+          pyinstaller --onefile --windowed --collect-all customtkinter --name "RHAM-SCAN-VST-v1.5.1" app.py
 
-      - name: Upload build artifact
+      - name: Subir artefacto
         uses: actions/upload-artifact@v4
         with:
-          name: RHAM-SCAN-VST-v1.5-win
-          path: dist/RHAM_SCAN_VST_v1.5.exe
+          name: RHAM-SCAN-VST-v1.5.1-win
+          path: dist/RHAM-SCAN-VST-v1.5.1.exe
