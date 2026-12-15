@@ -15,13 +15,14 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import ProxyHandler, Request, build_opener
 
+import customtkinter as ctk
+
 try:
-    from PIL import Image, ImageTk
+    from PIL import Image
 
     PIL_DISPONIBLE = True
 except Exception:
     Image = None
-    ImageTk = None
     PIL_DISPONIBLE = False
 
 
@@ -37,6 +38,8 @@ COLOR_DAW = "#7DD3FC"
 COLOR_EXITO = "#22C55E"
 COLOR_ERROR = "#EF4444"
 COLOR_INFO_IA = "#38BDF8"  # mismo azul que "Formato: VST3 · Arq: 64-bit"
+COLOR_BOTON = "#1E2430"
+COLOR_BOTON_HOVER = "#2A3140"
 
 PROVEEDORES_IA = ["Groq", "Gemini"]
 MODELO_GEMINI_DEFECTO = "gemini-3.5-flash-lite"
@@ -88,6 +91,19 @@ TEXTOS_LOCALES_CONOCIDOS = {
     "Módulo o efecto de audio de sesión.",
     FALLBACK_HONESTO,
 }
+
+
+def _fuente(size, weight="normal", slant="roman"):
+    return ctk.CTkFont(family="Segoe UI", size=size, weight=weight, slant=slant)
+
+
+def _set_lbl(lbl, text=None, color=None):
+    cambios = {}
+    if text is not None:
+        cambios["text"] = text
+    if color is not None:
+        cambios["text_color"] = color
+    lbl.configure(**cambios)
 
 
 def limpiar_variables_proxy():
@@ -664,12 +680,12 @@ def descargar_imagen_oficial(plugin: dict, url: str, dest_dir: str, forzar: bool
 class RhamScanVstApp:
     CATEGORIAS = ["AUTO", "EQ", "DYN", "SPACE", "MOD", "SAT", "SYNTH", "UTIL", "OTRO"]
 
-    def __init__(self, root: tk.Tk):
+    def __init__(self, root: ctk.CTk):
         self.root = root
         self.root.title(APP_TITULO)
         self.root.geometry("1050x670")
         self.root.minsize(960, 580)
-        self.root.configure(bg=COLOR_FONDO)
+        self.root.configure(fg_color=COLOR_FONDO)
         self.root.after(10, self._centrar_ventana)
 
         self.portable_dir = obtener_directorio_portable()
@@ -860,128 +876,105 @@ class RhamScanVstApp:
         with open(self.catalogo_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
 
-    def _construir_ui(self):
-        top = tk.Frame(
-            self.root,
-            bg=COLOR_PANEL,
-            padx=10,
-            pady=7,
-            highlightthickness=1,
-            highlightbackground=COLOR_BORDE,
+    # ------------------------------------------------------------------
+    # Interfaz (CustomTkinter)
+    # ------------------------------------------------------------------
+
+    def _boton(self, parent, texto, comando, fg=COLOR_BOTON, hover=COLOR_BOTON_HOVER,
+               txt=COLOR_TEXTO, ancho=120, tam=8):
+        return ctk.CTkButton(
+            parent,
+            text=texto,
+            command=comando,
+            fg_color=fg,
+            hover_color=hover,
+            text_color=txt,
+            corner_radius=8,
+            width=ancho,
+            height=30,
+            font=_fuente(tam, "bold"),
         )
-        top.pack(fill=tk.X)
 
-        frame_titulo = tk.Frame(top, bg=COLOR_PANEL)
-        frame_titulo.pack(side=tk.LEFT)
+    def _vincular(self, label, var):
+        label.configure(text=var.get())
+        var.trace_add("write", lambda *_: label.configure(text=var.get()))
 
-        tk.Label(
-            frame_titulo, text="RHAM SCAN VST", bg=COLOR_PANEL, fg=COLOR_INFO_IA, font=("Segoe UI", 11, "bold")
-        ).pack(side=tk.LEFT)
+    def _construir_ui(self):
+        top = ctk.CTkFrame(self.root, fg_color=COLOR_PANEL, corner_radius=0, height=52)
+        top.pack(fill="x")
 
-        tk.Label(
-            frame_titulo, text=" v1.5", bg=COLOR_PANEL, fg="#FFFFFF", font=("Segoe UI", 11, "bold")
-        ).pack(side=tk.LEFT)
+        frame_titulo = ctk.CTkFrame(top, fg_color="transparent")
+        frame_titulo.pack(side="left", padx=(14, 6), pady=10)
 
-        tk.Button(
-            top,
-            text="ESCANEAR CARPETA",
-            bg=COLOR_ACENTO,
-            fg="#111111",
-            activebackground="#FB923C",
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=9,
-            pady=4,
-            command=lambda: self._escanear_rutas_configuradas(silencioso=False),
-        ).pack(side=tk.LEFT, padx=(10, 4))
+        ctk.CTkLabel(
+            frame_titulo, text="RHAM SCAN VST", text_color=COLOR_INFO_IA, font=_fuente(14, "bold")
+        ).pack(side="left")
+        ctk.CTkLabel(
+            frame_titulo, text=" v1.5", text_color="#FFFFFF", font=_fuente(14, "bold")
+        ).pack(side="left")
 
-        tk.Button(
-            top,
-            text="RESUMEN IA VST",
-            bg="#1E2430",
-            fg=COLOR_TEXTO,
-            activebackground="#2A3140",
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=9,
-            pady=4,
-            command=self._sincronizar_descripciones_lotes,
-        ).pack(side=tk.LEFT, padx=3)
+        self._boton(
+            top, "ESCANEAR CARPETA",
+            lambda: self._escanear_rutas_configuradas(silencioso=False),
+            fg=COLOR_ACENTO, hover="#FB923C", txt="#111111", ancho=150,
+        ).pack(side="left", padx=(8, 4), pady=10)
 
-        tk.Button(
-            top,
-            text="MINIATURAS UPGRADE",
-            bg="#1E2430",
-            fg=COLOR_TEXTO,
-            activebackground="#2A3140",
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=9,
-            pady=4,
-            command=lambda: self._sincronizar_miniaturas_auto(silencioso=False),
-        ).pack(side=tk.LEFT, padx=3)
+        self._boton(
+            top, "RESUMEN IA VST", self._sincronizar_descripciones_lotes, ancho=130,
+        ).pack(side="left", padx=3, pady=10)
 
-        tk.Button(
-            top,
-            text="⚙ CONFIG",
-            bg="#1E2430",
-            fg=COLOR_TEXTO,
-            activebackground="#2A3140",
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=9,
-            pady=4,
-            command=self._abrir_config,
-        ).pack(side=tk.RIGHT)
+        self._boton(
+            top, "MINIATURAS UPGRADE",
+            lambda: self._sincronizar_miniaturas_auto(silencioso=False), ancho=160,
+        ).pack(side="left", padx=3, pady=10)
 
-        tk.Label(
-            top,
-            textvariable=self.var_daw_visible,
-            bg=COLOR_PANEL,
-            fg=COLOR_INFO_IA,
-            font=("Segoe UI", 8, "bold"),
-        ).pack(side=tk.RIGHT, padx=(6, 10))
+        self._boton(top, "⚙ CONFIG", self._abrir_config, ancho=100).pack(side="right", padx=(3, 14), pady=10)
 
-        filtros = tk.Frame(self.root, bg=COLOR_FONDO, padx=12, pady=8)
-        filtros.pack(fill=tk.X)
+        lbl_daw = ctk.CTkLabel(top, text="", text_color=COLOR_INFO_IA, font=_fuente(11, "bold"))
+        lbl_daw.pack(side="right", padx=(6, 10))
+        self._vincular(lbl_daw, self.var_daw_visible)
 
-        tk.Label(filtros, text="Buscar:", bg=COLOR_FONDO, fg=COLOR_MUTED, font=("Segoe UI", 9)).pack(side=tk.LEFT)
-        tk.Entry(
+        filtros = ctk.CTkFrame(self.root, fg_color="transparent")
+        filtros.pack(fill="x", padx=12, pady=(10, 8))
+
+        ctk.CTkLabel(filtros, text="Buscar:", text_color=COLOR_MUTED, font=_fuente(11)).pack(side="left")
+        ctk.CTkEntry(
             filtros,
             textvariable=self.var_busqueda,
-            bg=COLOR_PANEL,
-            fg=COLOR_TEXTO,
-            insertbackground=COLOR_TEXTO,
-            relief=tk.FLAT,
-            width=28,
-        ).pack(side=tk.LEFT, padx=(6, 12), ipady=3)
+            width=240,
+            fg_color=COLOR_PANEL,
+            border_width=0,
+            text_color=COLOR_TEXTO,
+        ).pack(side="left", padx=(6, 14))
 
-        tk.Label(filtros, text="Categoría:", bg=COLOR_FONDO, fg=COLOR_MUTED, font=("Segoe UI", 9)).pack(
-            side=tk.LEFT
-        )
-        combo_filtro = ttk.Combobox(
+        ctk.CTkLabel(filtros, text="Categoría:", text_color=COLOR_MUTED, font=_fuente(11)).pack(side="left")
+        ctk.CTkOptionMenu(
             filtros,
-            textvariable=self.var_cat_filtro,
             values=["TODAS"] + self.CATEGORIAS,
-            state="readonly",
-            width=10,
-        )
-        combo_filtro.pack(side=tk.LEFT, padx=(6, 12))
+            variable=self.var_cat_filtro,
+            width=120,
+            fg_color=COLOR_PANEL,
+            button_color=COLOR_BOTON,
+            button_hover_color=COLOR_BOTON_HOVER,
+            dropdown_fg_color=COLOR_PANEL,
+            text_color=COLOR_TEXTO,
+        ).pack(side="left", padx=(6, 12))
 
-        self.lbl_conteo = tk.Label(
+        self.lbl_conteo = ctk.CTkLabel(
             filtros,
             text="CATÁLOGO - 0 MOSTRADOS / 0 DETECTADOS",
-            bg=COLOR_FONDO,
-            fg=COLOR_MUTED,
-            font=("Segoe UI", 9, "bold"),
+            text_color=COLOR_MUTED,
+            font=_fuente(11, "bold"),
         )
-        self.lbl_conteo.pack(side=tk.RIGHT)
+        self.lbl_conteo.pack(side="right")
 
-        cuerpo = tk.Frame(self.root, bg=COLOR_FONDO, padx=12)
-        cuerpo.pack(fill=tk.BOTH, expand=True)
+        cuerpo = ctk.CTkFrame(self.root, fg_color="transparent")
+        cuerpo.pack(fill="both", expand=True, padx=12)
 
-        tabla_frame = tk.Frame(cuerpo, bg=COLOR_PANEL, highlightthickness=1, highlightbackground=COLOR_BORDE)
-        tabla_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
+        tabla_frame = ctk.CTkFrame(
+            cuerpo, fg_color=COLOR_PANEL, corner_radius=12, border_width=1, border_color=COLOR_BORDE
+        )
+        tabla_frame.pack(side="left", fill="both", expand=True, padx=(0, 10))
 
         style = ttk.Style()
         style.theme_use("clam")
@@ -1002,7 +995,7 @@ class RhamScanVstApp:
             background="#1C212B",
             foreground=COLOR_TEXTO,
             bordercolor=COLOR_BORDE,
-            relief=tk.FLAT,
+            relief="flat",
             font=("Segoe UI", 9, "bold"),
         )
         style.map(
@@ -1016,224 +1009,144 @@ class RhamScanVstApp:
             foreground=[("selected", "#FFFFFF")],
         )
 
+        interior_tabla = tk.Frame(tabla_frame, bg=COLOR_PANEL)
+        interior_tabla.pack(fill="both", expand=True, padx=6, pady=6)
+
         cols = ("plugin", "fabricante", "categoria", "formato", "resumen")
-        self.tabla = ttk.Treeview(tabla_frame, columns=cols, show="headings", style="Rham.Treeview")
+        self.tabla = ttk.Treeview(interior_tabla, columns=cols, show="headings", style="Rham.Treeview")
         self.tabla.heading("plugin", text="PLUGIN VST ▲", command=lambda: self._ordenar_por_columna("plugin"))
         self.tabla.heading("fabricante", text="FABRICANTE", command=lambda: self._ordenar_por_columna("fabricante"))
         self.tabla.heading("categoria", text="CATEGORÍA", command=lambda: self._ordenar_por_columna("categoria"))
         self.tabla.heading("formato", text="FORMATO", command=lambda: self._ordenar_por_columna("formato"))
         self.tabla.heading("resumen", text="RESUMEN", command=lambda: self._ordenar_por_columna("resumen"))
 
-        self.tabla.column("plugin", width=250, anchor=tk.W)
-        self.tabla.column("fabricante", width=165, anchor=tk.W)
-        self.tabla.column("categoria", width=100, anchor=tk.CENTER)
-        self.tabla.column("formato", width=85, anchor=tk.CENTER)
-        self.tabla.column("resumen", width=85, anchor=tk.CENTER)
+        self.tabla.column("plugin", width=250, anchor="w")
+        self.tabla.column("fabricante", width=165, anchor="w")
+        self.tabla.column("categoria", width=100, anchor="center")
+        self.tabla.column("formato", width=85, anchor="center")
+        self.tabla.column("resumen", width=85, anchor="center")
 
-        scroll_y = ttk.Scrollbar(tabla_frame, orient=tk.VERTICAL, command=self.tabla.yview)
+        scroll_y = ttk.Scrollbar(interior_tabla, orient="vertical", command=self.tabla.yview)
         self.tabla.configure(yscrollcommand=scroll_y.set)
-        scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
-        self.tabla.pack(fill=tk.BOTH, expand=True)
+        scroll_y.pack(side="right", fill="y")
+        self.tabla.pack(fill="both", expand=True)
         self.tabla.bind("<<TreeviewSelect>>", self._on_seleccion_tabla)
         # Filas con descripción de IA: mismo azul que "Formato: VST3 · Arq: 64-bit"
         self.tabla.tag_configure("ia", foreground=COLOR_INFO_IA)
 
-        inspector = tk.Frame(
-            cuerpo,
-            bg=COLOR_PANEL,
-            width=310,
-            padx=14,
-            pady=12,
-            highlightthickness=1,
-            highlightbackground=COLOR_BORDE,
+        inspector = ctk.CTkFrame(
+            cuerpo, fg_color=COLOR_PANEL, corner_radius=12, border_width=1,
+            border_color=COLOR_BORDE, width=310,
         )
-        inspector.pack(side=tk.RIGHT, fill=tk.Y)
+        inspector.pack(side="right", fill="y")
         inspector.pack_propagate(False)
 
-        tk.Label(
-            inspector,
-            text="VISTA PREVIA DEL PLUGIN",
-            bg=COLOR_PANEL,
-            fg=COLOR_ACENTO,
-            font=("Segoe UI", 9, "bold"),
-        ).pack(anchor=tk.W)
+        ctk.CTkLabel(
+            inspector, text="VISTA PREVIA DEL PLUGIN", text_color=COLOR_ACENTO, font=_fuente(11, "bold"),
+        ).pack(anchor="w", padx=14, pady=(12, 0))
 
-        marco_img = tk.Frame(inspector, bg="#101318", height=150, highlightthickness=1, highlightbackground=COLOR_BORDE)
-        marco_img.pack(fill=tk.X, pady=(8, 10))
+        marco_img = ctk.CTkFrame(inspector, fg_color="#101318", corner_radius=8, width=282, height=150)
+        marco_img.pack(padx=14, pady=(8, 10))
         marco_img.pack_propagate(False)
 
-        self.lbl_preview_img = tk.Label(
-            marco_img,
-            text="Imagen No Disponible",
-            bg="#101318",
-            fg=COLOR_MUTED,
-            font=("Segoe UI", 9),
+        self.lbl_preview_img = ctk.CTkLabel(
+            marco_img, text="Imagen No Disponible", text_color=COLOR_MUTED, font=_fuente(11),
         )
-        self.lbl_preview_img.pack(fill=tk.BOTH, expand=True)
+        self.lbl_preview_img.pack(fill="both", expand=True)
 
-        self.lbl_det_nombre = tk.Label(
-            inspector,
-            text="Selecciona un plugin",
-            bg=COLOR_PANEL,
-            fg=COLOR_TEXTO,
-            font=("Segoe UI", 11, "bold"),
-            anchor=tk.W,
-            justify=tk.LEFT,
-            wraplength=280,
+        self.lbl_det_nombre = ctk.CTkLabel(
+            inspector, text="Selecciona un plugin", text_color=COLOR_TEXTO,
+            font=_fuente(14, "bold"), anchor="w", justify="left", wraplength=280,
         )
-        self.lbl_det_nombre.pack(fill=tk.X)
+        self.lbl_det_nombre.pack(fill="x", padx=14)
 
-        self.lbl_det_fabricante = tk.Label(
-            inspector,
-            text="Fabricante: -",
-            bg=COLOR_PANEL,
-            fg=COLOR_MUTED,
-            font=("Segoe UI", 9),
-            anchor=tk.W,
-            justify=tk.LEFT,
-            wraplength=280,
+        self.lbl_det_fabricante = ctk.CTkLabel(
+            inspector, text="Fabricante: -", text_color=COLOR_MUTED,
+            font=_fuente(11), anchor="w", justify="left", wraplength=280,
         )
-        self.lbl_det_fabricante.pack(fill=tk.X, pady=(2, 4))
+        self.lbl_det_fabricante.pack(fill="x", padx=14, pady=(2, 4))
 
-        self.lbl_det_descripcion = tk.Label(
-            inspector,
-            text="",
-            bg=COLOR_PANEL,
-            fg="#FFFFFF",
-            font=("Segoe UI", 9, "italic"),
-            anchor=tk.W,
-            justify=tk.LEFT,
-            wraplength=280,
+        self.lbl_det_descripcion = ctk.CTkLabel(
+            inspector, text="", text_color="#FFFFFF",
+            font=_fuente(11, slant="italic"), anchor="w", justify="left", wraplength=280,
         )
-        self.lbl_det_descripcion.pack(fill=tk.X, pady=(0, 6))
+        self.lbl_det_descripcion.pack(fill="x", padx=14, pady=(0, 6))
 
-        self.lbl_det_meta = tk.Label(
-            inspector,
-            text="Formato: - · Arq: -",
-            bg=COLOR_PANEL,
-            fg="#38BDF8",
-            font=("Segoe UI", 9, "bold"),
-            anchor=tk.W,
-            justify=tk.LEFT,
-            wraplength=280,
+        self.lbl_det_meta = ctk.CTkLabel(
+            inspector, text="Formato: - · Arq: -", text_color=COLOR_INFO_IA,
+            font=_fuente(11, "bold"), anchor="w", justify="left", wraplength=280,
         )
-        self.lbl_det_meta.pack(fill=tk.X, pady=(0, 10))
+        self.lbl_det_meta.pack(fill="x", padx=14, pady=(0, 10))
 
-        tk.Label(
-            inspector,
-            text="CATEGORÍA ASIGNADA",
-            bg=COLOR_PANEL,
-            fg=COLOR_MUTED,
-            font=("Segoe UI", 8, "bold"),
-        ).pack(anchor=tk.W)
+        ctk.CTkLabel(
+            inspector, text="CATEGORÍA ASIGNADA", text_color=COLOR_MUTED, font=_fuente(10, "bold"),
+        ).pack(anchor="w", padx=14)
 
-        self.combo_cat_det = ttk.Combobox(
+        self.combo_cat_det = ctk.CTkOptionMenu(
             inspector,
-            textvariable=self.var_categoria_det,
             values=self.CATEGORIAS,
-            state="readonly",
+            variable=self.var_categoria_det,
+            command=self._on_cambiar_categoria_det,
+            width=282,
+            fg_color=COLOR_PANEL,
+            button_color=COLOR_BOTON,
+            button_hover_color=COLOR_BOTON_HOVER,
+            dropdown_fg_color=COLOR_PANEL,
+            text_color=COLOR_TEXTO,
         )
-        self.combo_cat_det.pack(fill=tk.X, pady=(4, 10))
-        self.combo_cat_det.bind("<<ComboboxSelected>>", self._on_cambiar_categoria_det)
+        self.combo_cat_det.pack(padx=14, pady=(4, 10))
 
-        self.btn_fav = tk.Button(
+        self.btn_fav = ctk.CTkButton(
             inspector,
             text="☆ MARCAR FAVORITO",
-            bg="#1E2430",
-            fg=COLOR_DESCRIPCION,
-            relief=tk.FLAT,
-            font=("Segoe UI", 9, "bold"),
-            pady=6,
             command=self._toggle_favorito,
+            fg_color=COLOR_BOTON,
+            hover_color=COLOR_BOTON_HOVER,
+            text_color=COLOR_DESCRIPCION,
+            corner_radius=8,
+            width=282,
+            height=34,
+            font=_fuente(11, "bold"),
         )
-        self.btn_fav.pack(fill=tk.X, pady=(0, 10))
+        self.btn_fav.pack(padx=14, pady=(0, 10))
 
-        self.lbl_det_ruta = tk.Label(
-            inspector,
-            text="",
-            bg=COLOR_PANEL,
-            fg=COLOR_MUTED,
-            font=("Segoe UI", 8),
-            anchor=tk.W,
-            justify=tk.LEFT,
-            wraplength=280,
+        self.lbl_det_ruta = ctk.CTkLabel(
+            inspector, text="", text_color=COLOR_MUTED, font=_fuente(10),
+            anchor="w", justify="left", wraplength=280,
         )
-        self.lbl_det_ruta.pack(fill=tk.X)
+        self.lbl_det_ruta.pack(fill="x", padx=14)
 
         # Barra inferior: controles a la izquierda, estado a la derecha
-        bottom = tk.Frame(self.root, bg=COLOR_FONDO, padx=12, pady=8)
-        bottom.pack(fill=tk.X)
+        bottom = ctk.CTkFrame(self.root, fg_color="transparent")
+        bottom.pack(fill="x", padx=12, pady=(8, 10))
 
-        tk.Checkbutton(
+        ctk.CTkCheckBox(
             bottom,
             text="★ FAV",
             variable=self.var_solo_fav,
             command=self._refrescar_tabla,
-            bg=COLOR_FONDO,
-            fg=COLOR_DESCRIPCION,
-            selectcolor=COLOR_PANEL,
-            activebackground=COLOR_FONDO,
-            activeforeground=COLOR_DESCRIPCION,
-            font=("Segoe UI", 8, "bold"),
-        ).pack(side=tk.LEFT, padx=(0, 12))
+            text_color=COLOR_DESCRIPCION,
+            fg_color=COLOR_ACENTO,
+            font=_fuente(11, "bold"),
+            width=80,
+        ).pack(side="left", padx=(0, 12))
 
-        tk.Button(
-            bottom,
-            text="EXPORTAR TXT",
-            bg="#1E2430",
-            fg=COLOR_TEXTO,
-            activebackground="#2A3140",
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=9,
-            pady=4,
-            command=self._exportar_reporte_txt,
-        ).pack(side=tk.LEFT, padx=3)
+        self._boton(bottom, "EXPORTAR TXT", self._exportar_reporte_txt, ancho=120).pack(side="left", padx=3)
+        self._boton(bottom, "REINICIAR IA", self._reiniciar_ia, ancho=120).pack(side="left", padx=3)
+        self._boton(
+            bottom, "RESET CATÁLOGO", self._reiniciar_catalogo_completo, txt=COLOR_ERROR, ancho=130,
+        ).pack(side="left", padx=3)
 
-        tk.Button(
-            bottom,
-            text="REINICIAR IA",
-            bg="#1E2430",
-            fg=COLOR_TEXTO,
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=9,
-            pady=4,
-            command=self._reiniciar_ia,
-        ).pack(side=tk.LEFT, padx=3)
+        frame_estado = ctk.CTkFrame(bottom, fg_color="transparent")
+        frame_estado.pack(side="right")
 
-        tk.Button(
-            bottom,
-            text="RESET CATÁLOGO",
-            bg="#1E2430",
-            fg=COLOR_ERROR,
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=9,
-            pady=4,
-            command=self._reiniciar_catalogo_completo,
-        ).pack(side=tk.LEFT, padx=3)
+        lbl_estado = ctk.CTkLabel(frame_estado, text="", text_color=COLOR_MUTED, font=_fuente(11), anchor="e")
+        lbl_estado.pack(anchor="e")
+        self._vincular(lbl_estado, self.var_estado)
 
-        frame_estado = tk.Frame(bottom, bg=COLOR_FONDO)
-        frame_estado.pack(side=tk.RIGHT)
-
-        tk.Label(
-            frame_estado,
-            textvariable=self.var_estado,
-            bg=COLOR_FONDO,
-            fg=COLOR_MUTED,
-            font=("Segoe UI", 9),
-            anchor=tk.E,
-        ).pack(anchor=tk.E)
-
-        tk.Label(
-            frame_estado,
-            textvariable=self.var_aviso,
-            bg=COLOR_FONDO,
-            fg=COLOR_ERROR,
-            font=("Segoe UI", 9, "bold"),
-            anchor=tk.E,
-        ).pack(anchor=tk.E)
+        lbl_aviso = ctk.CTkLabel(frame_estado, text="", text_color=COLOR_ERROR, font=_fuente(11, "bold"), anchor="e")
+        lbl_aviso.pack(anchor="e")
+        self._vincular(lbl_aviso, self.var_aviso)
 
     def _ordenar_por_columna(self, col: str):
         if self.columna_orden == col:
@@ -1307,7 +1220,7 @@ class RhamScanVstApp:
                 tags=tags,
             )
 
-        self.lbl_conteo.config(text=f"CATÁLOGO - {len(filtrados)} MOSTRADOS / {len(self.plugins)} DETECTADOS")
+        self.lbl_conteo.configure(text=f"CATÁLOGO - {len(filtrados)} MOSTRADOS / {len(self.plugins)} DETECTADOS")
 
     def _on_seleccion_tabla(self, _event=None):
         sel = self.tabla.selection()
@@ -1324,8 +1237,8 @@ class RhamScanVstApp:
         self._mostrar_inspector(plugin)
 
     def _mostrar_inspector(self, plugin: dict):
-        self.lbl_det_nombre.config(text=plugin.get("nombre") or "Sin nombre")
-        self.lbl_det_fabricante.config(text=f"Fabricante: {plugin.get('fabricante') or 'Desconocido'}")
+        self.lbl_det_nombre.configure(text=plugin.get("nombre") or "Sin nombre")
+        self.lbl_det_fabricante.configure(text=f"Fabricante: {plugin.get('fabricante') or 'Desconocido'}")
 
         desc = str(plugin.get("descripcion") or "").strip()
         if not desc:
@@ -1335,37 +1248,37 @@ class RhamScanVstApp:
 
         tiene_ia = self._tiene_info_ia(plugin, desc)
         color_desc = COLOR_DESCRIPCION if tiene_ia else "#FFFFFF"
-        tamano_fuente = 11 if tiene_ia else 9
-        self.lbl_det_descripcion.config(
+        tamano_fuente = 13 if tiene_ia else 11
+        self.lbl_det_descripcion.configure(
             text=desc,
-            fg=color_desc,
-            font=("Segoe UI", tamano_fuente, "italic"),
+            text_color=color_desc,
+            font=_fuente(tamano_fuente, slant="italic"),
         )
 
         fmt = plugin.get("formato") or "VST3"
         arq = plugin.get("arquitectura") or "64-bit"
-        self.lbl_det_meta.config(text=f"Formato: {fmt} · Arq: {arq}")
+        self.lbl_det_meta.configure(text=f"Formato: {fmt} · Arq: {arq}")
 
         self.var_categoria_det.set(plugin.get("categoria") or "OTRO")
-        self.btn_fav.config(text="★ EN FAVORITOS" if plugin.get("favorito") else "☆ MARCAR FAVORITO")
-        self.lbl_det_ruta.config(text=plugin.get("ruta") or "")
+        self.btn_fav.configure(text="★ EN FAVORITOS" if plugin.get("favorito") else "☆ MARCAR FAVORITO")
+        self.lbl_det_ruta.configure(text=plugin.get("ruta") or "")
         self._cargar_imagen_preview(plugin.get("miniatura") or "")
 
     def _cargar_imagen_preview(self, ruta_img: str):
         self._photo_cache = None
         if not PIL_DISPONIBLE or not ruta_img or not os.path.isfile(ruta_img):
-            self.lbl_preview_img.config(image="", text="Imagen No Disponible")
+            self.lbl_preview_img.configure(image=None, text="Imagen No Disponible")
             return
         try:
             with Image.open(ruta_img) as im:
                 copia = im.copy()
-                copia.thumbnail((275, 140))
-                self._photo_cache = ImageTk.PhotoImage(copia)
-                self.lbl_preview_img.config(image=self._photo_cache, text="")
+            copia.thumbnail((275, 140))
+            self._photo_cache = ctk.CTkImage(light_image=copia, dark_image=copia, size=copia.size)
+            self.lbl_preview_img.configure(image=self._photo_cache, text="")
         except Exception:
-            self.lbl_preview_img.config(image="", text="Imagen No Disponible")
+            self.lbl_preview_img.configure(image=None, text="Imagen No Disponible")
 
-    def _on_cambiar_categoria_det(self, _event=None):
+    def _on_cambiar_categoria_det(self, _value=None):
         if not self.plugin_seleccionado:
             return
         nueva_cat = self.var_categoria_det.get()
@@ -1719,7 +1632,7 @@ class RhamScanVstApp:
             self.var_estado.set(f"Error al exportar TXT: {e}")
             messagebox.showerror(APP_TITULO, f"No se pudo guardar el reporte TXT:\n{e}")
 
-    def _limpiar_miniaturas_huerfanas(self, carpeta_objetivo: str, lbl_resultado: tk.Label):
+    def _limpiar_miniaturas_huerfanas(self, carpeta_objetivo: str, lbl_resultado):
         os.makedirs(carpeta_objetivo, exist_ok=True)
         referenciadas = {
             os.path.normcase(os.path.abspath(str(p.get("miniatura") or "")))
@@ -1737,40 +1650,31 @@ class RhamScanVstApp:
                             eliminadas += 1
                         except Exception:
                             pass
-            lbl_resultado.config(text=f"Huérfanas eliminadas: {eliminadas}", fg=COLOR_EXITO)
+            _set_lbl(lbl_resultado, f"Huérfanas eliminadas: {eliminadas}", COLOR_EXITO)
         except Exception as e:
-            lbl_resultado.config(text=f"Error al limpiar: {e}", fg=COLOR_ERROR)
+            _set_lbl(lbl_resultado, f"Error al limpiar: {e}", COLOR_ERROR)
 
     def _confirmar_accion(self, titulo: str, texto: str) -> bool:
         resultado = {"ok": False}
 
-        win = tk.Toplevel(self.root)
+        win = ctk.CTkToplevel(self.root)
         win.title(titulo)
-        win.configure(bg=COLOR_PANEL)
+        win.configure(fg_color=COLOR_PANEL)
         win.resizable(False, False)
         win.transient(self.root)
         win.grab_set()
 
-        tk.Label(
-            win,
-            text=titulo,
-            bg=COLOR_PANEL,
-            fg=COLOR_ACENTO,
-            font=("Segoe UI", 11, "bold"),
-        ).pack(anchor=tk.W, padx=18, pady=(14, 6))
+        ctk.CTkLabel(
+            win, text=titulo, text_color=COLOR_ACENTO, font=_fuente(14, "bold"), anchor="w",
+        ).pack(anchor="w", padx=18, pady=(14, 6))
 
-        tk.Label(
-            win,
-            text=texto,
-            bg=COLOR_PANEL,
-            fg=COLOR_TEXTO,
-            font=("Segoe UI", 9),
-            justify=tk.LEFT,
-            wraplength=440,
-        ).pack(anchor=tk.W, padx=18, pady=(0, 14))
+        ctk.CTkLabel(
+            win, text=texto, text_color=COLOR_TEXTO, font=_fuente(11),
+            justify="left", wraplength=440, anchor="w",
+        ).pack(anchor="w", padx=18, pady=(0, 14))
 
-        footer = tk.Frame(win, bg=COLOR_PANEL)
-        footer.pack(fill=tk.X, padx=18, pady=(0, 14))
+        footer = ctk.CTkFrame(win, fg_color="transparent")
+        footer.pack(fill="x", padx=18, pady=(0, 14))
 
         def aceptar():
             resultado["ok"] = True
@@ -1779,30 +1683,8 @@ class RhamScanVstApp:
         def cancelar():
             win.destroy()
 
-        tk.Button(
-            footer,
-            text="CANCELAR",
-            bg="#1E2430",
-            fg=COLOR_TEXTO,
-            relief=tk.FLAT,
-            font=("Segoe UI", 9, "bold"),
-            padx=14,
-            pady=6,
-            command=cancelar,
-        ).pack(side=tk.RIGHT, padx=(8, 0))
-
-        tk.Button(
-            footer,
-            text="ACEPTAR",
-            bg=COLOR_ACENTO,
-            fg="#111111",
-            activebackground="#FB923C",
-            relief=tk.FLAT,
-            font=("Segoe UI", 9, "bold"),
-            padx=14,
-            pady=6,
-            command=aceptar,
-        ).pack(side=tk.RIGHT)
+        self._boton(footer, "CANCELAR", cancelar, ancho=110).pack(side="right", padx=(8, 0))
+        self._boton(footer, "ACEPTAR", aceptar, fg=COLOR_ACENTO, hover="#FB923C", txt="#111111", ancho=110).pack(side="right")
 
         win.bind("<Escape>", lambda _e: cancelar())
         win.wait_window()
@@ -1841,56 +1723,49 @@ class RhamScanVstApp:
         self.ruta_a_plugin = {}
         self.plugins_visibles = []
         self.plugin_seleccionado = None
-        self.lbl_det_nombre.config(text="Selecciona un plugin")
-        self.lbl_det_fabricante.config(text="Fabricante: -")
-        self.lbl_det_descripcion.config(text="")
+        self.lbl_det_nombre.configure(text="Selecciona un plugin")
+        self.lbl_det_fabricante.configure(text="Fabricante: -")
+        self.lbl_det_descripcion.configure(text="")
         self._guardar_catalogo()
         self._refrescar_tabla()
         self.var_estado.set("Catálogo reiniciado. Pulsa ESCANEAR CARPETA.")
 
     def _abrir_config(self):
-        win = tk.Toplevel(self.root)
+        win = ctk.CTkToplevel(self.root)
         win.title(f"{APP_TITULO} - Configuración")
-        win.geometry("700x620")
-        win.minsize(640, 560)
-        win.configure(bg=COLOR_PANEL)
+        win.geometry("700x640")
+        win.minsize(640, 580)
+        win.configure(fg_color=COLOR_PANEL)
         win.transient(self.root)
         win.grab_set()
 
-        tk.Label(
-            win,
-            text="CONFIGURACIÓN DEL PORTABLE",
-            bg=COLOR_PANEL,
-            fg=COLOR_DAW,
-            font=("Segoe UI", 13, "bold"),
-        ).pack(anchor=tk.W, padx=18, pady=(12, 8))
+        ctk.CTkLabel(
+            win, text="CONFIGURACIÓN DEL PORTABLE", text_color=COLOR_DAW, font=_fuente(16, "bold"), anchor="w",
+        ).pack(anchor="w", padx=18, pady=(12, 8))
 
-        tk.Label(
-            win,
-            text="Rutas de escaneo VST:",
-            bg=COLOR_PANEL,
-            fg=COLOR_TEXTO,
-            font=("Segoe UI", 9, "bold"),
-        ).pack(anchor=tk.W, padx=18)
+        ctk.CTkLabel(
+            win, text="Rutas de escaneo VST:", text_color=COLOR_TEXTO, font=_fuente(11, "bold"), anchor="w",
+        ).pack(anchor="w", padx=18)
 
-        frame_rutas = tk.Frame(win, bg=COLOR_PANEL)
-        frame_rutas.pack(fill=tk.X, padx=18, pady=(4, 10))
+        frame_rutas = ctk.CTkFrame(win, fg_color="transparent")
+        frame_rutas.pack(fill="x", padx=18, pady=(4, 10))
 
         listbox_rutas = tk.Listbox(
             frame_rutas,
             bg="#101318",
             fg=COLOR_TEXTO,
             selectbackground="#273042",
-            relief=tk.FLAT,
+            relief="flat",
+            highlightthickness=0,
             height=4,
             font=("Segoe UI", 9),
         )
-        listbox_rutas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 8))
+        listbox_rutas.pack(side="left", fill="both", expand=True, padx=(0, 8))
         for r in self.config_data.get("rutas_escaneo") or RUTAS_VST_DEFECTO:
             listbox_rutas.insert(tk.END, r)
 
-        btns_rutas = tk.Frame(frame_rutas, bg=COLOR_PANEL)
-        btns_rutas.pack(side=tk.RIGHT, fill=tk.Y)
+        btns_rutas = ctk.CTkFrame(frame_rutas, fg_color="transparent")
+        btns_rutas.pack(side="right", fill="y")
 
         def anadir_ruta():
             carpeta = filedialog.askdirectory(parent=win, title="Seleccionar carpeta VST")
@@ -1902,112 +1777,48 @@ class RhamScanVstApp:
             if sel:
                 listbox_rutas.delete(sel[0])
 
-        tk.Button(
-            btns_rutas,
-            text="+ AÑADIR",
-            bg="#1E2430",
-            fg=COLOR_TEXTO,
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=10,
-            pady=5,
-            command=anadir_ruta,
-        ).pack(fill=tk.X, pady=(0, 4))
+        self._boton(btns_rutas, "+ AÑADIR", anadir_ruta, ancho=110, tam=9).pack(fill="x", pady=(0, 4))
+        self._boton(btns_rutas, "- QUITAR", quitar_ruta, ancho=110, tam=9).pack(fill="x")
 
-        tk.Button(
-            btns_rutas,
-            text="- QUITAR",
-            bg="#1E2430",
-            fg=COLOR_TEXTO,
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=10,
-            pady=5,
-            command=quitar_ruta,
-        ).pack(fill=tk.X)
+        ctk.CTkLabel(
+            win, text="Carpeta de caché local de miniaturas:", text_color=COLOR_TEXTO,
+            font=_fuente(11, "bold"), anchor="w",
+        ).pack(anchor="w", padx=18)
 
-        tk.Label(
-            win,
-            text="Carpeta de caché local de miniaturas:",
-            bg=COLOR_PANEL,
-            fg=COLOR_TEXTO,
-            font=("Segoe UI", 9, "bold"),
-        ).pack(anchor=tk.W, padx=18)
-
-        frame_mini = tk.Frame(win, bg=COLOR_PANEL)
-        frame_mini.pack(fill=tk.X, padx=18, pady=(4, 10))
+        frame_mini = ctk.CTkFrame(win, fg_color="transparent")
+        frame_mini.pack(fill="x", padx=18, pady=(4, 10))
 
         var_mini_dir = tk.StringVar(value=str(self.config_data.get("carpeta_miniaturas") or self.miniaturas_dir))
-        tk.Entry(
-            frame_mini,
-            textvariable=var_mini_dir,
-            bg="#101318",
-            fg=COLOR_TEXTO,
-            insertbackground=COLOR_TEXTO,
-            relief=tk.FLAT,
-        ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8), ipady=4)
+        ctk.CTkEntry(
+            frame_mini, textvariable=var_mini_dir, fg_color="#101318", border_width=0, text_color=COLOR_TEXTO,
+        ).pack(side="left", fill="x", expand=True, padx=(0, 8))
 
         def examinar_mini():
             carpeta = filedialog.askdirectory(parent=win, title="Seleccionar carpeta de miniaturas")
             if carpeta:
                 var_mini_dir.set(carpeta)
 
-        tk.Button(
-            frame_mini,
-            text="EXAMINAR...",
-            bg="#1E2430",
-            fg=COLOR_TEXTO,
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=10,
-            pady=4,
-            command=examinar_mini,
-        ).pack(side=tk.RIGHT)
+        self._boton(frame_mini, "EXAMINAR...", examinar_mini, ancho=110, tam=9).pack(side="right")
 
-        tk.Label(
-            win,
-            text="DAW de referencia (opcional, dejar en blanco para reporte neutral):",
-            bg=COLOR_PANEL,
-            fg=COLOR_TEXTO,
-            font=("Segoe UI", 9, "bold"),
-        ).pack(anchor=tk.W, padx=18)
+        ctk.CTkLabel(
+            win, text="DAW de referencia (opcional, dejar en blanco para reporte neutral):",
+            text_color=COLOR_TEXTO, font=_fuente(11, "bold"), anchor="w",
+        ).pack(anchor="w", padx=18)
 
         var_daw = tk.StringVar(value=str(self.config_data.get("daw_referencia") or ""))
-        tk.Entry(
-            win,
-            textvariable=var_daw,
-            bg="#101318",
-            fg=COLOR_TEXTO,
-            insertbackground=COLOR_TEXTO,
-            relief=tk.FLAT,
-        ).pack(fill=tk.X, padx=18, pady=(4, 8), ipady=4)
+        ctk.CTkEntry(
+            win, textvariable=var_daw, fg_color="#101318", border_width=0, text_color=COLOR_TEXTO,
+        ).pack(fill="x", padx=18, pady=(4, 8))
 
-        frame_ia = tk.Frame(win, bg=COLOR_PANEL)
-        frame_ia.pack(fill=tk.X, padx=18, pady=(2, 8))
+        frame_ia = ctk.CTkFrame(win, fg_color="transparent")
+        frame_ia.pack(fill="x", padx=18, pady=(2, 8))
+        frame_ia.columnconfigure(1, weight=1)
+        frame_ia.columnconfigure(2, weight=1)
 
-        tk.Label(
-            frame_ia,
-            text="Proveedor IA:",
-            bg=COLOR_PANEL,
-            fg=COLOR_MUTED,
-            font=("Segoe UI", 8, "bold"),
-        ).grid(row=0, column=0, sticky=tk.W)
-
-        tk.Label(
-            frame_ia,
-            text="API Key:",
-            bg=COLOR_PANEL,
-            fg=COLOR_MUTED,
-            font=("Segoe UI", 8, "bold"),
-        ).grid(row=0, column=1, sticky=tk.W)
-
-        tk.Label(
-            frame_ia,
-            text="Modelo:",
-            bg=COLOR_PANEL,
-            fg=COLOR_MUTED,
-            font=("Segoe UI", 8, "bold"),
-        ).grid(row=0, column=2, sticky=tk.W)
+        for col, texto in enumerate(("Proveedor IA:", "API Key:", "Modelo:")):
+            ctk.CTkLabel(
+                frame_ia, text=texto, text_color=COLOR_MUTED, font=_fuente(10, "bold"), anchor="w",
+            ).grid(row=0, column=col, sticky="w")
 
         prov_inicial = str(self.config_data.get("proveedor_ia") or "Groq")
         if prov_inicial not in PROVEEDORES_IA:
@@ -2019,115 +1830,77 @@ class RhamScanVstApp:
             value=str(self.config_data.get("modelo_ia") or modelo_defecto_por_proveedor(prov_inicial))
         )
 
-        combo_prov = ttk.Combobox(
-            frame_ia,
-            textvariable=var_prov,
-            values=PROVEEDORES_IA,
-            state="readonly",
-            width=12,
+        lbl_test_estado = ctk.CTkLabel(
+            frame_ia, text="", text_color=COLOR_MUTED, font=_fuente(10, "bold"), anchor="w",
         )
-        combo_prov.grid(row=1, column=0, sticky=tk.EW, padx=(0, 8), ipady=2)
 
-        def _al_cambiar_proveedor(_event=None):
-            prov_sel = var_prov.get()
+        def _al_cambiar_proveedor(prov_sel=None):
             var_key.set("")
-            var_mod.set(modelo_defecto_por_proveedor(prov_sel))
-            lbl_test_estado.config(text="", fg=COLOR_MUTED)
+            var_mod.set(modelo_defecto_por_proveedor(var_prov.get()))
+            _set_lbl(lbl_test_estado, "", COLOR_MUTED)
 
-        combo_prov.bind("<<ComboboxSelected>>", _al_cambiar_proveedor)
-
-        tk.Entry(
+        ctk.CTkOptionMenu(
             frame_ia,
-            textvariable=var_key,
-            show="*",
-            bg="#101318",
-            fg=COLOR_TEXTO,
-            insertbackground=COLOR_TEXTO,
-            relief=tk.FLAT,
-            width=24,
-        ).grid(row=1, column=1, sticky=tk.EW, padx=(0, 8), ipady=3)
+            values=PROVEEDORES_IA,
+            variable=var_prov,
+            command=_al_cambiar_proveedor,
+            width=120,
+            fg_color=COLOR_PANEL,
+            button_color=COLOR_BOTON,
+            button_hover_color=COLOR_BOTON_HOVER,
+            dropdown_fg_color=COLOR_PANEL,
+            text_color=COLOR_TEXTO,
+        ).grid(row=1, column=0, sticky="ew", padx=(0, 8), pady=(2, 0))
 
-        tk.Entry(
-            frame_ia,
-            textvariable=var_mod,
-            bg="#101318",
-            fg=COLOR_TEXTO,
-            insertbackground=COLOR_TEXTO,
-            relief=tk.FLAT,
-            width=22,
-        ).grid(row=1, column=2, sticky=tk.EW, padx=(0, 8), ipady=3)
+        ctk.CTkEntry(
+            frame_ia, textvariable=var_key, show="*", fg_color="#101318", border_width=0, text_color=COLOR_TEXTO,
+        ).grid(row=1, column=1, sticky="ew", padx=(0, 8), pady=(2, 0))
 
-        lbl_test_estado = tk.Label(
-            frame_ia,
-            text="",
-            bg=COLOR_PANEL,
-            fg=COLOR_MUTED,
-            font=("Segoe UI", 8, "bold"),
-        )
-        lbl_test_estado.grid(row=2, column=0, columnspan=4, sticky=tk.W, pady=(4, 0))
+        ctk.CTkEntry(
+            frame_ia, textvariable=var_mod, fg_color="#101318", border_width=0, text_color=COLOR_TEXTO,
+        ).grid(row=1, column=2, sticky="ew", padx=(0, 8), pady=(2, 0))
 
         def ejecutar_test_api():
             prov_actual = var_prov.get().strip() or "Groq"
             clave_actual = var_key.get().strip()
             modelo_actual = var_mod.get().strip() or modelo_defecto_por_proveedor(prov_actual)
-            lbl_test_estado.config(text=f"Probando conexión con {prov_actual}...", fg=COLOR_MUTED)
-            btn_test.config(state=tk.DISABLED)
+            _set_lbl(lbl_test_estado, f"Probando conexión con {prov_actual}...", COLOR_MUTED)
+            btn_test.configure(state="disabled")
 
             def tarea_test():
                 ok, mensaje = probar_conexion_ia(prov_actual, clave_actual, modelo_actual)
 
                 def actualizar_ui():
-                    btn_test.config(state=tk.NORMAL)
-                    lbl_test_estado.config(text=mensaje, fg=COLOR_EXITO if ok else COLOR_ERROR)
+                    btn_test.configure(state="normal")
+                    _set_lbl(lbl_test_estado, mensaje, COLOR_EXITO if ok else COLOR_ERROR)
 
                 win.after(0, actualizar_ui)
 
             threading.Thread(target=tarea_test, daemon=True).start()
 
-        btn_test = tk.Button(
-            frame_ia,
-            text="TEST API",
-            bg="#1E2430",
-            fg=COLOR_DESCRIPCION,
-            relief=tk.FLAT,
-            font=("Segoe UI", 8, "bold"),
-            padx=10,
-            pady=4,
-            command=ejecutar_test_api,
-        )
-        btn_test.grid(row=1, column=3, sticky=tk.E)
-        frame_ia.columnconfigure(1, weight=1)
-        frame_ia.columnconfigure(2, weight=1)
+        btn_test = self._boton(frame_ia, "TEST API", ejecutar_test_api, txt=COLOR_DESCRIPCION, ancho=100, tam=9)
+        btn_test.grid(row=1, column=3, sticky="e", pady=(2, 0))
+        lbl_test_estado.grid(row=2, column=0, columnspan=4, sticky="w", pady=(4, 0))
 
         var_scan_init = tk.BooleanVar(value=bool(self.config_data.get("escanear_al_iniciar", False)))
-        tk.Checkbutton(
+        ctk.CTkCheckBox(
             win,
             text="Escanear carpetas al iniciar",
             variable=var_scan_init,
-            bg=COLOR_PANEL,
-            fg=COLOR_TEXTO,
-            selectcolor="#101318",
-            activebackground=COLOR_PANEL,
-            activeforeground=COLOR_TEXTO,
-            font=("Segoe UI", 9),
-        ).pack(anchor=tk.W, padx=18, pady=(2, 8))
+            text_color=COLOR_TEXTO,
+            font=_fuente(11),
+        ).pack(anchor="w", padx=18, pady=(2, 8))
 
-        footer = tk.Frame(win, bg=COLOR_PANEL)
-        footer.pack(fill=tk.X, padx=18, pady=(4, 14))
+        footer = ctk.CTkFrame(win, fg_color="transparent")
+        footer.pack(fill="x", padx=18, pady=(4, 14))
 
-        tk.Button(
-            footer,
-            text="LIMPIAR HUÉRFANAS",
-            bg="#1E2430",
-            fg=COLOR_DESCRIPCION,
-            relief=tk.FLAT,
-            font=("Segoe UI", 9, "bold"),
-            padx=12,
-            pady=6,
-            command=lambda: self._limpiar_miniaturas_huerfanas(
+        self._boton(
+            footer, "LIMPIAR HUÉRFANAS",
+            lambda: self._limpiar_miniaturas_huerfanas(
                 var_mini_dir.get().strip() or self.miniaturas_dir, lbl_test_estado
             ),
-        ).pack(side=tk.LEFT)
+            txt=COLOR_DESCRIPCION, ancho=160, tam=9,
+        ).pack(side="left")
 
         def guardar_todo():
             rutas_nuevas = [str(listbox_rutas.get(i)).strip() for i in range(listbox_rutas.size())]
@@ -2155,23 +1928,14 @@ class RhamScanVstApp:
             self.var_estado.set("Configuración del portable guardada.")
             win.destroy()
 
-        tk.Button(
-            footer,
-            text="GUARDAR",
-            bg=COLOR_ACENTO,
-            fg="#111111",
-            activebackground="#FB923C",
-            relief=tk.FLAT,
-            font=("Segoe UI", 9, "bold"),
-            padx=16,
-            pady=6,
-            command=guardar_todo,
-        ).pack(side=tk.RIGHT)
+        self._boton(footer, "GUARDAR", guardar_todo, fg=COLOR_ACENTO, hover="#FB923C", txt="#111111", ancho=120).pack(side="right")
 
 
 def main():
     limpiar_variables_proxy()
-    root = tk.Tk()
+    ctk.set_appearance_mode("dark")
+    ctk.set_default_color_theme("blue")
+    root = ctk.CTk()
     app = RhamScanVstApp(root)
     root.mainloop()
 
