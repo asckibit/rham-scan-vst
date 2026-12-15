@@ -872,7 +872,7 @@ class RhamScanVstApp:
 
     def _guardar_catalogo(self):
         os.makedirs(self.datos_dir, exist_ok=True)
-        payload = {"version": "1.5", "plugins": self.plugins}
+        payload = {"version": "1.5.1", "plugins": self.plugins}
         with open(self.catalogo_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
 
